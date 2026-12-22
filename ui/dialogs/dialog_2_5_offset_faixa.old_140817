@@ -1,0 +1,273 @@
+from qgis.PyQt.QtCore import Qt, QMetaType
+from qgis.PyQt.QtWidgets import (
+    QDialog, QVBoxLayout, QHBoxLayout, QFormLayout, QGroupBox,
+    QLabel, QLineEdit, QComboBox, QDoubleSpinBox, QCheckBox, QPushButton, QFrame, QMessageBox
+)
+from qgis.core import (
+    Qgis, QgsProject, QgsVectorLayer, QgsFeature, QgsGeometry,
+    QgsField, QgsFillSymbol, QgsWkbTypes
+)
+from ..styles.theme import DARK_SLATE_QSS
+
+class DialogOffsetFaixa(QDialog):
+    def __init__(self, iface, parent=None):
+        super().__init__(parent)
+        self.iface = iface
+        self.setWindowTitle("2.5 Criar Offset / Faixa de Domínio e APP")
+        self.setMinimumWidth(580)
+        self.setStyleSheet(DARK_SLATE_QSS)
+        self._build_ui()
+        self._populate_layers()
+
+    def _build_ui(self):
+        main = QVBoxLayout(self)
+        main.setSpacing(10)
+
+        hdr = QFrame()
+        hdr.setObjectName("HeaderCard")
+        hlay = QVBoxLayout(hdr)
+        t = QLabel("2.5 CRIAR OFFSET / FAIXA DE DOMÍNIO E APP (CÓDIGO FLORESTAL / DNIT)")
+        t.setStyleSheet("font-size: 13px; font-weight: bold; color: #10B981;")
+        s = QLabel("Gera faixas de APP marginal, nascentes, estradas ou servidões e calcula a área incidente no imóvel.")
+        s.setStyleSheet("font-size: 11px; color: #94A3B8;")
+        hlay.addWidget(t); hlay.addWidget(s)
+        main.addWidget(hdr)
+
+        grp = QGroupBox("Parâmetros da Faixa / Offset")
+        form = QFormLayout(grp)
+
+        self.cmb_src = QComboBox()
+        self.cmb_tipo = QComboBox()
+        for lbl, lyr_n, dist, col in [
+            ("APP Marginal de Córrego/Rio (30 m - Código Florestal)", "FAIXA_APP_MARGINAL", 30.0, "#10B981"),
+            ("APP de Rio Médio / Nascente (50 m)", "FAIXA_APP_50M", 50.0, "#059669"),
+            ("Faixa de Domínio de Rodovia / Estrada (15 m)", "FAIXA_DOMINIO_VIA", 15.0, "#F59E0B"),
+            ("Servidão Administrativa / Rede Elétrica (20 m)", "FAIXA_SERVIDAO", 20.0, "#A855F7"),
+            ("Faixa Personalizada", "FAIXA_OFFSET_CUSTOM", 10.0, "#38BDF8"),
+        ]:
+            self.cmb_tipo.addItem(lbl, (lyr_n, dist, col))
+        self.cmb_tipo.currentIndexChanged.connect(self._on_preset_changed)
+
+        self.spn_dist = QDoubleSpinBox()
+        self.spn_dist.setRange(0.5, 5000.0)
+        self.spn_dist.setDecimals(2)
+        self.spn_dist.setSuffix(" m")
+        self.spn_dist.setValue(30.0)
+
+        self.cmb_side = QComboBox()
+        self.cmb_side.addItem("Ambos os Lados (Buffer Completo)", "BOTH")
+        self.cmb_side.addItem("Apenas Lado Esquerdo (Offset Unilateral)", "LEFT")
+        self.cmb_side.addItem("Apenas Lado Direito (Offset Unilateral)", "RIGHT")
+
+        self.chk_only_sel = QCheckBox("Aplicar apenas nas feições selecionadas da camada (se houver)")
+        self.chk_clip = QCheckBox("Recortar faixa pelo limite do PERIMETRO_IMOVEL (calcular área interna)")
+        self.chk_clip.setChecked(True)
+
+        form.addRow("Camada Base (Linha/Ponto/Polígono):", self.cmb_src)
+        form.addRow("Finalidade / Predefinição:", self.cmb_tipo)
+        form.addRow("Largura / Raio da Faixa:", self.spn_dist)
+        form.addRow("Lado de Aplicação:", self.cmb_side)
+        form.addRow("", self.chk_only_sel)
+        form.addRow("", self.chk_clip)
+        main.addWidget(grp)
+        # Painel de Resumo / Feedback
+        self.lbl_resumo = QLabel("Pronto para gerar faixa. Selecione a camada base e clique em Gerar.")
+        self.lbl_resumo.setWordWrap(True)
+        self.lbl_resumo.setStyleSheet(
+            "background-color: #1E293B; border: 1px solid #334155; border-radius: 6px; "
+            "padding: 8px; font-size: 11px; color: #E2E8F0;"
+        )
+        main.addWidget(self.lbl_resumo)
+
+        # Botões de Ação
+        btn_lay = QHBoxLayout()
+
+        self.btn_revert = QPushButton("Reverter / Remover Faixa")
+        self.btn_revert.setStyleSheet(
+            "QPushButton { background-color: #DC2626; color: white; font-weight: bold; "
+            "padding: 8px 14px; border-radius: 5px; }"
+            "QPushButton:hover { background-color: #B91C1C; }"
+        )
+        self.btn_revert.clicked.connect(self._on_revert)
+
+        self.btn_close = QPushButton("Fechar")
+        self.btn_close.clicked.connect(self.reject)
+
+        self.btn_run = QPushButton("Gerar Faixa de Domínio / APP")
+        self.btn_run.setStyleSheet(
+            "QPushButton { background-color: #10B981; color: #0F172A; font-weight: bold; "
+            "padding: 8px 16px; border-radius: 5px; }"
+            "QPushButton:hover { background-color: #059669; color: white; }"
+        )
+        self.btn_run.clicked.connect(self._on_generate)
+
+        btn_lay.addWidget(self.btn_revert)
+        btn_lay.addStretch()
+        btn_lay.addWidget(self.btn_close)
+        btn_lay.addWidget(self.btn_run)
+        main.addLayout(btn_lay)
+
+    def _populate_layers(self):
+        self.cmb_src.clear()
+        for lyr in QgsProject.instance().mapLayers().values():
+            if isinstance(lyr, QgsVectorLayer):
+                tipo = QgsWkbTypes.displayString(lyr.wkbType())
+                self.cmb_src.addItem(f"{lyr.name()} [{tipo}]", lyr.id())
+
+    def _on_preset_changed(self):
+        data = self.cmb_tipo.currentData()
+        if data:
+            _, dist, _ = data
+            self.spn_dist.setValue(dist)
+
+    def _find_perimetro_layer(self):
+        for lyr in QgsProject.instance().mapLayers().values():
+            if isinstance(lyr, QgsVectorLayer) and lyr.name().strip().upper() == "PERIMETRO_IMOVEL":
+                return lyr
+        return None
+
+    def _on_revert(self):
+        data = self.cmb_tipo.currentData()
+        lyr_name = data[0] if data else "FAIXA_APP_MARGINAL"
+        removidas = 0
+        for lyr in list(QgsProject.instance().mapLayers().values()):
+            if lyr.name() == lyr_name:
+                QgsProject.instance().removeMapLayer(lyr.id())
+                removidas += 1
+
+        self.iface.mapCanvas().refresh()
+        if removidas > 0:
+            self.lbl_resumo.setText(f"Camada '{lyr_name}' removida com sucesso ({removidas} camada(s)).")
+            self.iface.messageBar().pushMessage(
+                "GeoWork Tools", f"Camada '{lyr_name}' removida.", level=Qgis.Info, duration=4
+            )
+        else:
+            QMessageBox.information(
+                self, "Reverter Faixa", f"Nenhuma camada chamada '{lyr_name}' foi encontrada no projeto."
+            )
+
+    def _on_generate(self):
+        src_id = self.cmb_src.currentData()
+        src_lyr = QgsProject.instance().mapLayer(src_id)
+        if not src_lyr:
+            QMessageBox.warning(self, "Aviso", "Selecione uma camada base válida.")
+            return
+
+        preset_lbl = self.cmb_tipo.currentText()
+        lyr_name, _, hex_color = self.cmb_tipo.currentData()
+        dist = self.spn_dist.value()
+        side = self.cmb_side.currentData()
+        only_sel = self.chk_only_sel.isChecked()
+        do_clip = self.chk_clip.isChecked()
+
+        if side in ("LEFT", "RIGHT") and src_lyr.geometryType() != QgsWkbTypes.LineGeometry:
+            QMessageBox.warning(
+                self, "Geometria Incompatível",
+                "Offset unilateral (Esquerdo/Direito) só pode ser aplicado em camadas de LINHA.\n"
+                "Para pontos ou polígonos, selecione 'Ambos os Lados'."
+            )
+            return
+
+        feats = list(src_lyr.selectedFeatures()) if (only_sel and src_lyr.selectedFeatureCount() > 0) else list(src_lyr.getFeatures())
+        if not feats:
+            QMessageBox.warning(self, "Sem Feições", "A camada base não possui feições para processar.")
+            return
+
+        perim_geom = None
+        if do_clip:
+            perim_lyr = self._find_perimetro_layer()
+            if not perim_lyr:
+                QMessageBox.warning(
+                    self, "Perímetro Não Encontrado",
+                    "A camada 'PERIMETRO_IMOVEL' não foi encontrada no projeto.\n"
+                    "Desmarque o recorte automático ou carregue o perímetro primeiro."
+                )
+                return
+            p_geoms = [f.geometry() for f in perim_lyr.getFeatures() if f.hasGeometry() and not f.geometry().isEmpty()]
+            if not p_geoms:
+                QMessageBox.warning(self, "Perímetro Vazio", "A camada 'PERIMETRO_IMOVEL' não possui geometria válida.")
+                return
+            perim_geom = QgsGeometry.unaryUnion(p_geoms)
+
+        buffers = []
+        for f in feats:
+            g = f.geometry()
+            if not g or g.isEmpty():
+                continue
+            if side == "BOTH":
+                buf = g.buffer(dist, 16)
+            elif side == "LEFT":
+                buf = g.singleSidedBuffer(dist, 16, Qgis.BufferSide.Left)
+            else:
+                buf = g.singleSidedBuffer(dist, 16, Qgis.BufferSide.Right)
+
+            if buf and not buf.isEmpty():
+                buffers.append(buf)
+
+        if not buffers:
+            QMessageBox.warning(self, "Erro Geométrico", "Não foi possível gerar a geometria da faixa.")
+            return
+
+        merged_buf = QgsGeometry.unaryUnion(buffers)
+
+        if do_clip and perim_geom:
+            final_geom = merged_buf.intersection(perim_geom)
+        else:
+            final_geom = merged_buf
+
+        if not final_geom or final_geom.isEmpty():
+            QMessageBox.information(
+                self, "Sem Sobreposição",
+                "A faixa gerada não possui interseção dentro do PERIMETRO_IMOVEL."
+            )
+            return
+
+        # Remove camada anterior de mesmo nome para evitar duplicidade
+        for old_lyr in list(QgsProject.instance().mapLayers().values()):
+            if old_lyr.name() == lyr_name:
+                QgsProject.instance().removeMapLayer(old_lyr.id())
+
+        crs_auth = src_lyr.crs().authid()
+        out_lyr = QgsVectorLayer(f"MultiPolygon?crs={crs_auth}", lyr_name, "memory")
+        pr = out_lyr.dataProvider()
+        pr.addAttributes([
+            QgsField("tipo_faixa", QMetaType.Type.QString),
+            QgsField("largura_m", QMetaType.Type.Double),
+            QgsField("lado", QMetaType.Type.QString),
+            QgsField("area_m2", QMetaType.Type.Double),
+            QgsField("area_ha", QMetaType.Type.Double),
+        ])
+        out_lyr.updateFields()
+
+        area_m2 = round(final_geom.area(), 2)
+        area_ha = round(area_m2 / 10000.0, 4)
+
+        feat_out = QgsFeature(out_lyr.fields())
+        feat_out.setGeometry(final_geom)
+        feat_out.setAttributes([preset_lbl, round(dist, 2), side, area_m2, area_ha])
+        pr.addFeatures([feat_out])
+        out_lyr.updateExtents()
+
+        # Simbologia padrão com transparência
+        sym = QgsFillSymbol.createSimple({
+            "color": f"{hex_color}55",
+            "outline_color": hex_color,
+            "outline_width": "0.6"
+        })
+        out_lyr.renderer().setSymbol(sym)
+
+        QgsProject.instance().addMapLayer(out_lyr)
+        self.iface.mapCanvas().refresh()
+
+        escopo = "dentro do PERIMETRO_IMOVEL" if do_clip else "área total (sem recorte)"
+        self.lbl_resumo.setText(
+            f"<b>Camada '{lyr_name}' gerada com sucesso!</b><br>"
+            f"• Largura: <b>{dist:.2f} m</b> | Lado: <b>{side}</b><br>"
+            f"• Área calculada ({escopo}): <b>{area_ha:.4f} ha</b> ({area_m2:,.2f} m²)"
+        )
+        self.iface.messageBar().pushMessage(
+            "GeoWork Tools",
+            f"{lyr_name}: {area_ha:.4f} ha ({area_m2:.2f} m²) gerados.",
+            level=Qgis.Success,
+            duration=5
+        )
