@@ -11,6 +11,149 @@ from qgis.core import (
 from ..styles.theme import DARK_SLATE_QSS
 
 class DialogLigarPerimetro(QDialog):
+    def _camada_origem_selecionada(self):
+        proj = QgsProject.instance()
+        for attr in ("cmb_layer", "cmb_camada", "cmb_origem", "combo_layer", "combo_camada"):
+            w = getattr(self, attr, None)
+            if w is not None:
+                data = w.currentData()
+                if isinstance(data, str) and data:
+                    lyr = proj.mapLayer(data)
+                    if lyr is not None:
+                        return lyr
+                    by_name = proj.mapLayersByName(data)
+                    if by_name:
+                        return by_name[0]
+                nome = w.currentText().strip()
+                if nome:
+                    by_name = proj.mapLayersByName(nome)
+                    if by_name:
+                        return by_name[0]
+        for lyr_name in ("VERTICES_IMOVEL_PADRAOINCRA", "VERTICES_IMOVEL"):
+            by_name = proj.mapLayersByName(lyr_name)
+            if by_name:
+                return by_name[0]
+        return None
+
+    def _criar_camada_perimetro_da_selecao(self):
+        import re
+        from qgis.core import (
+            Qgis, QgsFeature, QgsField, QgsFillSymbol, QgsGeometry,
+            QgsPointXY, QgsSingleSymbolRenderer, QgsVectorLayer,
+        )
+        from qgis.PyQt.QtCore import QVariant
+
+        src = self._camada_origem_selecionada()
+        if not src or src.featureCount() < 3:
+            return False
+
+        idx_ord = src.fields().indexOf("ordem")
+        itens = []
+        for pos, ft in enumerate(src.getFeatures()):
+            g = ft.geometry()
+            if not g or g.isEmpty():
+                continue
+            p_xy = g.asMultiPoint()[0] if g.isMultipart() else g.asPoint()
+            chave = pos
+            if idx_ord >= 0 and ft[idx_ord] is not None:
+                try:
+                    chave = int(ft[idx_ord])
+                except Exception:
+                    pass
+            else:
+                for val in ft.attributes():
+                    m = re.search(r"(\d+)$", str(val or "").strip())
+                    if m:
+                        chave = int(m.group(1))
+                        break
+            itens.append((chave, QgsPointXY(float(p_xy.x()), float(p_xy.y()))))
+
+        itens.sort(key=lambda x: x[0])
+        pts = [pt for _, pt in itens]
+        if len(pts) < 3:
+            return False
+
+        signed_area = sum(
+            pts[i].x() * pts[(i + 1) % len(pts)].y() - pts[(i + 1) % len(pts)].x() * pts[i].y()
+            for i in range(len(pts))
+        )
+        if signed_area > 0:
+            pts.reverse()
+        idx_norte = max(range(len(pts)), key=lambda i: pts[i].y())
+        pts = pts[idx_norte:] + pts[:idx_norte]
+        anel = pts + [pts[0]]
+
+        parcela = "IMOVEL_PADRAOINCRA"
+        for attr in ("ed_parcela", "ed_nome", "txt_parcela", "ed_nome_parcela"):
+            w = getattr(self, attr, None)
+            if w is not None and w.text().strip():
+                parcela = w.text().strip()
+                break
+        nome_camada = parcela if parcela.upper().startswith("PERIMETRO") else f"PERIMETRO_{parcela}"
+
+        proj = QgsProject.instance()
+        for old in list(proj.mapLayersByName(nome_camada)):
+            proj.removeMapLayer(old.id())
+
+        auth = src.crs().authid() or self.iface.mapCanvas().mapSettings().destinationCrs().authid() or "EPSG:31982"
+        vl_per = QgsVectorLayer(f"Polygon?crs={auth}", nome_camada, "memory")
+        vl_per.setCrs(src.crs())
+        pr = vl_per.dataProvider()
+        pr.addAttributes([
+            QgsField("parcela", QVariant.String),
+            QgsField("origem", QVariant.String),
+            QgsField("vertices", QVariant.Int),
+            QgsField("area_ha", QVariant.Double),
+            QgsField("perim_m", QVariant.Double),
+        ])
+        vl_per.updateFields()
+
+        geom = QgsGeometry.fromPolygonXY([anel])
+        feat = QgsFeature(vl_per.fields())
+        feat.setGeometry(geom)
+        feat.setAttributes([
+            parcela,
+            src.name(),
+            len(pts),
+            round(geom.area() / 10000.0, 4),
+            round(geom.length(), 2),
+        ])
+        pr.addFeatures([feat])
+        vl_per.updateExtents()
+
+        simb = QgsFillSymbol.createSimple({
+            "style": "solid",
+            "color": "34,197,94,55",
+            "outline_style": "solid",
+            "outline_color": "0,255,102,255",
+            "outline_width": "1.2",
+            "outline_width_unit": "MM",
+        })
+        vl_per.setRenderer(QgsSingleSymbolRenderer(simb))
+
+        root = proj.layerTreeRoot()
+        node = root.findLayer(src.id())
+        grp = node.parent() if (node and node.parent()) else root
+        proj.addMapLayer(vl_per, False)
+        per_node = grp.insertLayer(1, vl_per)
+        cur = per_node
+        while cur is not None:
+            cur.setItemVisibilityChecked(True)
+            cur = cur.parent()
+        if root.hasCustomLayerOrder():
+            ordem = [lyr for lyr in root.customLayerOrder() if lyr.id() != vl_per.id()]
+            ordem.insert(0, vl_per)
+            root.setCustomLayerOrder(ordem)
+        vl_per.triggerRepaint()
+        self.iface.mapCanvas().refreshAllLayers()
+        self.iface.messageBar().pushMessage(
+            "GeoWork 2.1",
+            f"{nome_camada}: {vl_per.featureCount()} polígono ({len(pts)} vértices, {geom.area()/10000.0:.4f} ha).",
+            level=Qgis.Success,
+            duration=5,
+        )
+        return True
+
     def __init__(self, iface, parent=None):
         super().__init__(parent)
         self.iface = iface
@@ -142,6 +285,9 @@ class DialogLigarPerimetro(QDialog):
         return f"PERIMETRO_{tag}", "03_CONFRONTANTES_E_LIMITES", True
 
     def _build_polygon(self):
+        if self._criar_camada_perimetro_da_selecao():
+            self.accept()
+            return
         proj = QgsProject.instance()
         vl, feats = self._get_ordered_features()
         if not vl or len(feats) < 3:

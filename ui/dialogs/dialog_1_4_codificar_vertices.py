@@ -65,27 +65,16 @@ class DialogCodificarVertices(QDialog):
         mpv_lay = QHBoxLayout(self.box_mpv)
         mpv_lay.setContentsMargins(0, 0, 0, 0)
         mpv_lay.setSpacing(6)
-        self.spn_ini_m = ZeroPadSpinBox()
-        self.spn_ini_p = ZeroPadSpinBox()
-        self.spn_ini_v = ZeroPadSpinBox()
-        for lbl_t, spn in [("Próx. M:", self.spn_ini_m), ("P:", self.spn_ini_p), ("V:", self.spn_ini_v)]:
-            spn.setRange(1, 999999)
-            spn.setValue(1)
-            spn.setAlignment(Qt.AlignCenter)
-            spn.setFixedWidth(74)
-            spn.setStyleSheet("background-color: #0B0E14; color: #38BDF8; font-weight: bold;")
+        self.spn_ini_m = QLineEdit("0001")
+        self.spn_ini_p = QLineEdit("0001")
+        self.spn_ini_v = QLineEdit("0001")
+        for lbl_t, ed in [("Próx. M:", self.spn_ini_m), ("P:", self.spn_ini_p), ("V:", self.spn_ini_v)]:
+            ed.setReadOnly(True)
+            ed.setAlignment(Qt.AlignCenter)
+            ed.setFixedWidth(74)
+            ed.setStyleSheet("background-color: #0B0E14; color: #38BDF8; font-weight: bold;")
             mpv_lay.addWidget(QLabel(lbl_t))
-            mpv_lay.addWidget(spn)
-        btn_zero = QPushButton("Zerar (0001)")
-        btn_zero.setObjectName("BtnDanger")
-        btn_zero.setToolTip("Reinicia a sequência inicial de M, P e V em 0001")
-        btn_zero.clicked.connect(self._reset_cred_counters)
-        btn_next = QPushButton("Continuar do Banco")
-        btn_next.setObjectName("BtnSuccess")
-        btn_next.setToolTip("Busca no SQLite o maior número já usado para este credenciado + 1")
-        btn_next.clicked.connect(self._load_next_from_db)
-        mpv_lay.addWidget(btn_zero)
-        mpv_lay.addWidget(btn_next)
+            mpv_lay.addWidget(ed)
         mpv_lay.addStretch()
 
         self.cmb_mode = QComboBox()
@@ -148,11 +137,6 @@ class DialogCodificarVertices(QDialog):
         btn_all.setCursor(Qt.PointingHandCursor)
         btn_all.clicked.connect(self._toggle_all_checks)
         footer.addWidget(btn_all)
-        btn_21 = QPushButton("Enviar p/ 2.1 Ligar Perímetro")
-        btn_21.setObjectName("BtnPrimary")
-        btn_21.setCursor(Qt.PointingHandCursor)
-        btn_21.clicked.connect(self._send_to_2_1)
-        footer.addWidget(btn_21)
         btn_close = QPushButton("Fechar / Concluir")
         btn_close.setObjectName("BtnSuccess")
         btn_close.setCursor(Qt.PointingHandCursor)
@@ -201,12 +185,18 @@ class DialogCodificarVertices(QDialog):
     def _reset_cred_counters(self):
         cred = re.sub(r"[^A-Z0-9]", "", self.ed_cred.text().strip().upper()) or "KLKM"
         db_path = obter_caminho_banco()
-        try:
-            with sqlite3.connect(db_path) as con:
-                con.execute("DELETE FROM vertices WHERE UPPER(codigo) LIKE ?", (f"{cred}-%",))
-                con.commit()
-        except Exception:
-            pass
+        with sqlite3.connect(db_path) as con:
+            tbls = [
+                r[0]
+                for r in con.execute(
+                    "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'"
+                ).fetchall()
+            ]
+            for tbl in tbls:
+                cols = [c[1] for c in con.execute(f'PRAGMA table_info("{tbl}")').fetchall()]
+                cod_col = next((c for c in cols if c.lower() in ("codigo", "vertice", "nome", "ponto")), None)
+                con.execute(f'DELETE FROM "{tbl}"')
+            con.commit()
         self.spn_ini_m.setValue(1)
         self.spn_ini_p.setValue(1)
         self.spn_ini_v.setValue(1)
@@ -214,6 +204,7 @@ class DialogCodificarVertices(QDialog):
 
     def _load_next_from_db(self):
         cred = re.sub(r"[^A-Z0-9]", "", self.ed_cred.text().strip().upper()) or "KLKM"
+        proj = QgsProject.instance()
         max_num = {"M": 0, "P": 0, "V": 0}
         pat_cred = re.compile(rf"^{re.escape(cred)}-(M|P|V)-(\d+)$")
         for row in listar_vertices():
@@ -223,9 +214,10 @@ class DialogCodificarVertices(QDialog):
                 tp, num = m.group(1), int(m.group(2))
                 if num > max_num[tp]:
                     max_num[tp] = num
-        self.spn_ini_m.setValue(max_num["M"] + 1)
-        self.spn_ini_p.setValue(max_num["P"] + 1)
-        self.spn_ini_v.setValue(max_num["V"] + 1)
+        for tp, ed in [("M", self.spn_ini_m), ("P", self.spn_ini_p), ("V", self.spn_ini_v)]:
+            cfg = int(proj.readNumEntry("geowork", f"seq_ini_{cred}_{tp}", 1)[0])
+            nxt = max(1, cfg, max_num[tp] + 1)
+            ed.setText(f"{nxt:04d}")
 
     def _toggle_all_checks(self):
         any_unchecked = any(
@@ -258,26 +250,6 @@ class DialogCodificarVertices(QDialog):
                 if num > max_num[tp]:
                     max_num[tp] = num
         return {k: v + 1 for k, v in max_num.items()}
-
-    def _send_to_2_1(self):
-        incra_layers = QgsProject.instance().mapLayersByName("VERTICES_IMOVEL_PADRAOINCRA")
-        vl = incra_layers[0] if incra_layers else self._get_layer()
-        if vl:
-            pat = re.compile(r"^[A-Z]{4}-(M|P|V)-\d{4,}$")
-            checked = self._checked_fids()
-            ids_sigef = [
-                ft.id()
-                for ft in vl.getFeatures()
-                if (not checked or ft.id() in checked) and pat.match(ler_codigo_vertice(ft))
-            ]
-            if ids_sigef:
-                vl.selectByIds(ids_sigef)
-            sincronizar_de_camada(vl)
-            self._notify_open_tools()
-        from .dialog_2_1_ligar_perimetro import DialogLigarPerimetro
-        dlg = DialogLigarPerimetro(self.iface, self.parent())
-        self.accept()
-        dlg.exec_()
 
     def _build_padrao_incra_layer(self, src_vl, selected_feats, cred, counters):
         proj = QgsProject.instance()
@@ -374,7 +346,7 @@ class DialogCodificarVertices(QDialog):
         by_type = mode == "BY_TYPE"
         cred = re.sub(r"[^A-Z0-9]", "", self.ed_cred.text().strip().upper()) or "KLKM"
         counters = (
-            {"M": self.spn_ini_m.value(), "P": self.spn_ini_p.value(), "V": self.spn_ini_v.value()}
+            {"M": int(self.spn_ini_m.text() or 1), "P": int(self.spn_ini_p.text() or 1), "V": int(self.spn_ini_v.text() or 1)}
             if by_type
             else self._next_global_counters()
         )

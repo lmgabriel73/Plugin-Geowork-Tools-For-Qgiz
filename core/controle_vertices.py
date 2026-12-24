@@ -181,6 +181,30 @@ def renomear_codigo(codigo_antigo, codigo_novo, db_path=None):
         return cur.rowcount > 0
 
 
+def _ler_altitude_feicao(ft):
+    alvos = ("altitude", "cota_z", "cota", "alt", "z", "elevacao", "elevação", "elev", "h")
+    nomes = [f.name() for f in ft.fields()]
+    for alvo in alvos:
+        for nm in nomes:
+            if nm.strip().lower() == alvo:
+                val = ft[nm]
+                if val is not None and str(val).strip() not in ("", "NULL", "None"):
+                    try:
+                        return float(str(val).replace(",", "."))
+                    except ValueError:
+                        pass
+    g = ft.geometry()
+    if g and not g.isEmpty():
+        v = g.constGet()
+        if hasattr(v, "z"):
+            try:
+                zv = float(v.z())
+                if zv == zv and zv != 0.0:
+                    return zv
+            except Exception:
+                pass
+    return None
+
 def sincronizar_de_camada(layer, db_path=None):
     if layer is None or not layer.isValid():
         return 0
