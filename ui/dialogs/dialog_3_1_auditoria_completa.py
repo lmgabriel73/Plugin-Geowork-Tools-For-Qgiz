@@ -102,7 +102,7 @@ class DialogAuditoriaCompleta(QDialog):
         proj = QgsProject.instance()
         crs = proj.crs()
         auth = crs.authid()
-        if auth in ("EPSG:31981", "EPSG:31982", "EPSG:31983", "EPSG:31984", "EPSG:31985"):
+        if auth in ("EPSG:31976", "EPSG:31978", "EPSG:31979", "EPSG:31980", "EPSG:31981", "EPSG:31982", "EPSG:31983", "EPSG:31984", "EPSG:31985"):
             self._add_row("1. Sistema de Referência (SRC)", "APROVADO", f"{auth} ({crs.description()})", "Conforme padrão INCRA/SIGEF.")
         else:
             self._add_row("1. Sistema de Referência (SRC)", "ERRO", f"SRC atual: {auth}", "Configure SIRGAS 2000 UTM na ferramenta 1.1.")
@@ -172,95 +172,8 @@ class DialogAuditoriaCompleta(QDialog):
         self.tbl.resizeRowsToContents()
         if notify:
             self.iface.messageBar().pushMessage("GeoWork 3.1", f"Auditoria concluída: {ok_c} aprovado(s), {al_c} alerta(s), {er_c} erro(s).", level=Qgis.Success, duration=3)
-    def _add_row(self, item, status, detalhe, acao):
-        r = self.tbl.rowCount()
-        self.tbl.insertRow(r)
-        cor = {"APROVADO": "#10B981", "ALERTA": "#F59E0B", "ERRO": "#EF4444"}.get(status, "#E2E8F0")
-        for c, val in enumerate([item, status, detalhe, acao]):
-            it = QTableWidgetItem(val)
-            if c == 1:
-                it.setForeground(QColor(cor))
-            self.tbl.setItem(r, c, it)
 
-    def _is_clockwise(self, ring):
-        area2 = sum((ring[(i + 1) % len(ring)].x() - ring[i].x()) * (ring[(i + 1) % len(ring)].y() + ring[i].y()) for i in range(len(ring)))
-        return area2 > 0
 
-    def _run_audit(self, notify=False):
-        self.tbl.setRowCount(0)
-        proj = QgsProject.instance()
-        crs = proj.crs()
-        auth = crs.authid()
-        if auth in ("EPSG:31981", "EPSG:31982", "EPSG:31983", "EPSG:31984", "EPSG:31985"):
-            self._add_row("1. Sistema de Referência (SRC)", "APROVADO", f"{auth} ({crs.description()})", "Conforme padrão INCRA/SIGEF.")
-        else:
-            self._add_row("1. Sistema de Referência (SRC)", "ERRO", f"SRC atual: {auth}", "Configure SIRGAS 2000 UTM na ferramenta 1.1.")
-
-        p_vl = next(iter(proj.mapLayersByName("PERIMETRO_IMOVEL")), None)
-        v_vl = next(iter(proj.mapLayersByName("VERTICES_IMOVEL")), None)
-        if not p_vl or p_vl.featureCount() == 0:
-            self._add_row("2. Camada PERIMETRO_IMOVEL", "ERRO", "Camada ausente ou vazia.", "Execute a ferramenta 2.1 Ligar Perímetro.")
-        else:
-            p_ft = next(p_vl.getFeatures())
-            geom = p_ft.geometry()
-            if geom.isGeosValid():
-                self._add_row("2. Validade Geométrica (OGC)", "APROVADO", "Polígono sem autointerseções ou falhas.", "Nenhuma ação necessária.")
-            else:
-                self._add_row("2. Validade Geométrica (OGC)", "ERRO", "Geometria inválida detectada.", "Clique em Corrigir Topologia Automaticamente.")
-
-            poly_list = geom.asMultiPolygon()[0] if geom.isMultipart() else geom.asPolygon()
-            ring = [QgsPointXY(pt.x(), pt.y()) for pt in (poly_list[0][:-1] if poly_list else [])]
-            if len(ring) >= 3 and self._is_clockwise(ring):
-                self._add_row("3. Sentido do Caminhamento", "APROVADO", f"Sentido Horário confirmado ({len(ring)} vértices).", "Conforme norma INCRA.")
-            else:
-                self._add_row("3. Sentido do Caminhamento", "ALERTA", "Polígono em sentido anti-horário.", "Clique em Corrigir Topologia Automaticamente.")
-
-            colin = 0
-            for i in range(len(ring)):
-                a, b, c = ring[(i - 1) % len(ring)], ring[i], ring[(i + 1) % len(ring)]
-                d1, d2 = a.distance(b), b.distance(c)
-                if d1 > 0 and d2 > 0:
-                    ang = abs(math.degrees(math.atan2(c.y() - b.y(), c.x() - b.x()) - math.atan2(b.y() - a.y(), b.x() - a.x())))
-                    if ang > 180: ang = 360 - ang
-                    if ang < 0.05: colin += 1
-            if colin == 0:
-                self._add_row("4. Colinearidade de Segmentos", "APROVADO", "Nenhum vértice redundante alinhado (180°).", "Nenhuma ação necessária.")
-            else:
-                self._add_row("4. Colinearidade de Segmentos", "ALERTA", f"{colin} vértice(s) colinear(es) no perímetro.", "Avaliar simplificação ou manter se for marco.")
-
-        if not v_vl or v_vl.featureCount() == 0:
-            self._add_row("5. Camada VERTICES_IMOVEL", "ERRO", "Nenhum vértice cadastrado.", "Importe ou cadastre vértices (1.2 / 1.3).")
-        else:
-            v_feats = [f for f in v_vl.getFeatures() if f.hasGeometry()]
-            pts = []
-            for f in v_feats:
-                g = f.geometry()
-                p = next(iter(g.asMultiPoint()), None) if g.isMultipart() else g.asPoint()
-                if p: pts.append(QgsPointXY(p.x(), p.y()))
-            dups = sum(1 for i in range(len(pts)) for j in range(i + 1, len(pts)) if pts[i].distance(pts[j]) < 0.01)
-            if dups == 0:
-                self._add_row("5. Duplicidade de Vértices", "APROVADO", f"{len(pts)} vértices únicos (< 1 cm).", "Nenhuma ação necessária.")
-            else:
-                self._add_row("5. Duplicidade de Vértices", "ERRO", f"{dups} par(es) de vértices sobrepostos.", "Remova duplicados na ferramenta 1.3 ou 3.3.")
-
-            nomes = v_vl.fields().names()
-            c_cf = next((c for c in ["confrontante", "obs", "observacao", "descricao"] if c in nomes), None)
-            sem_cf = sum(1 for f in v_feats if not str(f[c_cf] or "").strip()) if c_cf else len(v_feats)
-            if sem_cf == 0:
-                self._add_row("6. Tabela de Confrontantes", "APROVADO", "Todos os trechos possuem confrontante preenchido.", "Pronto para memorial descritivo.")
-            else:
-                self._add_row("6. Tabela de Confrontantes", "ALERTA", f"{sem_cf} vértice(s) sem confrontante informado.", "Preencha na ferramenta 1.3 para o memorial.")
-
-        ok_c = sum(1 for r in range(self.tbl.rowCount()) if self.tbl.item(r, 1).text() == "APROVADO")
-        al_c = sum(1 for r in range(self.tbl.rowCount()) if self.tbl.item(r, 1).text() == "ALERTA")
-        er_c = sum(1 for r in range(self.tbl.rowCount()) if self.tbl.item(r, 1).text() == "ERRO")
-        self.lbl_ok.setText(f"Aprovados: {ok_c}")
-        self.lbl_warn.setText(f"Alertas: {al_c}")
-        self.lbl_err.setText(f"Erros Críticos: {er_c}")
-        self.lbl_status.setText("Status: APTO SIGEF" if er_c == 0 else "Status: REQUER AJUSTE")
-        self.tbl.resizeRowsToContents()
-        if notify:
-            self.iface.messageBar().pushMessage("GeoWork 3.1", f"Auditoria concluída: {ok_c} aprovado(s), {al_c} alerta(s), {er_c} erro(s).", level=Qgis.Success, duration=3)
     def _auto_fix(self):
         proj = QgsProject.instance()
         p_vl = next(iter(proj.mapLayersByName("PERIMETRO_IMOVEL")), None)
@@ -296,38 +209,4 @@ class DialogAuditoriaCompleta(QDialog):
         pr = QPrinter(QPrinter.HighResolution); pr.setOutputFormat(QPrinter.PdfFormat); pr.setOutputFileName(path)
         doc.print_(pr)
         self.iface.messageBar().pushMessage("GeoWork 3.1", f"Laudo salvo em PDF: {path}", level=Qgis.Success, duration=4)
-    def _auto_fix(self):
-        proj = QgsProject.instance()
-        p_vl = next(iter(proj.mapLayersByName("PERIMETRO_IMOVEL")), None)
-        if not p_vl or p_vl.featureCount() == 0:
-            QMessageBox.warning(self, "Aviso", "Camada PERIMETRO_IMOVEL não encontrada.")
-            return
-        p_ft = next(p_vl.getFeatures())
-        geom = p_ft.geometry().makeValid()
-        poly_list = geom.asMultiPolygon()[0] if geom.isMultipart() else geom.asPolygon()
-        ring = [QgsPointXY(pt.x(), pt.y()) for pt in (poly_list[0][:-1] if poly_list else [])]
-        if len(ring) >= 3 and not self._is_clockwise(ring):
-            ring = [ring[0]] + list(reversed(ring[1:]))
-        if len(ring) >= 3:
-            new_poly = QgsGeometry.fromPolygonXY([ring + [ring[0]]])
-            if p_vl.wkbType() != new_poly.wkbType():
-                new_poly.convertToMultiType()
-            p_vl.dataProvider().changeGeometryValues({p_ft.id(): new_poly})
-            p_vl.updateExtents(); p_vl.reload(); p_vl.triggerRepaint()
-            self.iface.mapCanvas().refreshAllLayers()
-        self._run_audit()
-        self.iface.messageBar().pushMessage("GeoWork 3.1", "Topologia e sentido horário verificados/corrigidos!", level=Qgis.Success, duration=3)
 
-    def _export_pdf(self):
-        path, _ = QFileDialog.getSaveFileName(self, "Salvar Laudo de Auditoria", "laudo_auditoria_3_1.pdf", "PDF (*.pdf)")
-        if not path: return
-        trs = ""
-        for r in range(self.tbl.rowCount()):
-            vals = [self.tbl.item(r, c).text() for c in range(4)]
-            trs += f"<tr><td>{vals[0]}</td><td><b>{vals[1]}</b></td><td>{vals[2]}</td><td>{vals[3]}</td></tr>"
-        resumo = f"{self.lbl_ok.text()} | {self.lbl_warn.text()} | {self.lbl_err.text()} | {self.lbl_status.text()}"
-        html = f"<h2>Laudo de Auditoria Topológica INCRA / SIGEF (3.1)</h2><p><b>{resumo}</b></p><table border='1' cellspacing='0' cellpadding='5' width='100%'><tr><th>Item</th><th>Status</th><th>Detalhe Técnico</th><th>Ação Recomendada</th></tr>{trs}</table>"
-        doc = QTextDocument(); doc.setHtml(html)
-        pr = QPrinter(QPrinter.HighResolution); pr.setOutputFormat(QPrinter.PdfFormat); pr.setOutputFileName(path)
-        doc.print_(pr)
-        self.iface.messageBar().pushMessage("GeoWork 3.1", f"Laudo salvo em PDF: {path}", level=Qgis.Success, duration=4)

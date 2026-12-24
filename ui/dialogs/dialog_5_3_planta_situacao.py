@@ -67,11 +67,11 @@ class DialogPlantaSituacao(QDialog):
             if old:
                 layout.removeLayoutItem(old)
         page = layout.pageCollection().pages()[0]
-        pw = page.pageSize().width()
+        pw, ph = page.pageSize().width(), page.pageSize().height()
         col_w = min(178.0, (pw - 35.0) * 0.28)
         sx = pw - 10.0 - col_w
         sy = 16.0
-        sh = 55.0
+        sh = min(55.0, max(26.0, (ph - 70.0) * 0.24))
 
         tit = QgsLayoutItemLabel(layout)
         tit.setText("PLANTA DE SITUAÇÃO / LOCALIZAÇÃO (S/ ESCALA)")

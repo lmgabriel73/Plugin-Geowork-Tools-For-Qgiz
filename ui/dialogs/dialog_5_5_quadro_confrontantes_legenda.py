@@ -71,7 +71,9 @@ class DialogQuadroConfrontantesLegenda(QDialog):
         pw, ph = page.pageSize().width(), page.pageSize().height()
         col_w = min(178.0, (pw - 35.0) * 0.28)
         qx = pw - 10.0 - col_w
-        qy = max(165.0, ph - 125.0)
+        util_h = max(90.0, ph - 70.0)
+        bloco_h = min(32.0, max(18.0, (util_h * 0.30) / 2.0))
+        qy = ph - 56.0 - (bloco_h * 2.0 + 2.0)
 
         if self.chk_cf.isChecked():
             l_vl = next(iter(proj.mapLayersByName("LIMITES_IMOVEL")), None)
@@ -99,7 +101,7 @@ class DialogQuadroConfrontantesLegenda(QDialog):
             lbl.setFrameEnabled(True)
             lbl.setMargin(2.0)
             lbl.attemptMove(QgsLayoutPoint(qx, qy, QgsUnitTypes.LayoutMillimeters))
-            lbl.attemptResize(QgsLayoutSize(col_w, 34.0, QgsUnitTypes.LayoutMillimeters))
+            lbl.attemptResize(QgsLayoutSize(col_w, bloco_h, QgsUnitTypes.LayoutMillimeters))
             lbl.setId("QUADRO_CONFRONTANTES")
             layout.addLayoutItem(lbl)
 
@@ -113,8 +115,8 @@ class DialogQuadroConfrontantesLegenda(QDialog):
             leg.setFrameEnabled(True)
             leg.setBackgroundEnabled(True)
             leg.setBackgroundColor(QColor("#FFFFFF"))
-            leg.attemptMove(QgsLayoutPoint(qx, qy + 36.0, QgsUnitTypes.LayoutMillimeters))
-            leg.attemptResize(QgsLayoutSize(col_w, 30.0, QgsUnitTypes.LayoutMillimeters))
+            leg.attemptMove(QgsLayoutPoint(qx, qy + bloco_h + 2.0, QgsUnitTypes.LayoutMillimeters))
+            leg.attemptResize(QgsLayoutSize(col_w, bloco_h, QgsUnitTypes.LayoutMillimeters))
             leg.setId("LEGENDA_FILTRADA")
             layout.addLayoutItem(leg)
 

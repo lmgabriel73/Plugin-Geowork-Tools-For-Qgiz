@@ -113,6 +113,19 @@ class GeoWorkToolsPlugin:
             "2.3": DialogDesmembrarGleba,
             "1.3": DialogVerticeManual,
         }
+        if code == "6.7":
+            try:
+                from .ui.dialogs.dialog_controle_vertices import DialogControleVertices
+            except ImportError as exc:
+                self.iface.messageBar().pushMessage(
+                    "GeoWork Tools Suite",
+                    f"Controlador 6.7 indisponível: {exc}",
+                    level=Qgis.Warning,
+                    duration=5,
+                )
+                return
+            DialogControleVertices(self.iface, self.iface.mainWindow()).exec_()
+            return
         if code == "2.5":
             if not getattr(self, "_dlg_2_5", None):
                 self._dlg_2_5 = DialogOffsetFaixa(self.iface, self.iface.mainWindow())

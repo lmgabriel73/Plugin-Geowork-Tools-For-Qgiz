@@ -104,10 +104,12 @@ class DialogTabelaAnaliticaPrancha(QDialog):
             linhas.append(f"... (+{n - limite} vértice(s) no memorial/planilha)")
 
         page = layout.pageCollection().pages()[0]
-        pw = page.pageSize().width()
+        pw, ph = page.pageSize().width(), page.pageSize().height()
+        util_h = max(90.0, ph - 70.0)
         col_w = min(178.0, (pw - 35.0) * 0.28)
         tx = pw - 10.0 - col_w
-        ty = 75.0
+        sh = min(55.0, max(26.0, util_h * 0.24))
+        ty = 16.0 + sh + 3.0
 
         lbl = QgsLayoutItemLabel(layout)
         lbl.setText("\n".join(linhas))
@@ -118,7 +120,8 @@ class DialogTabelaAnaliticaPrancha(QDialog):
         lbl.setFrameEnabled(True)
         lbl.setMargin(2.0)
         lbl.attemptMove(QgsLayoutPoint(tx, ty, QgsUnitTypes.LayoutMillimeters))
-        lbl.attemptResize(QgsLayoutSize(col_w, min(115.0, 4.0 + len(linhas) * 2.6), QgsUnitTypes.LayoutMillimeters))
+        max_th = max(28.0, util_h * 0.42)
+        lbl.attemptResize(QgsLayoutSize(col_w, min(115.0, max_th, 4.0 + len(linhas) * 2.6), QgsUnitTypes.LayoutMillimeters))
         lbl.setId("TABELA_ANALITICA")
         layout.addLayoutItem(lbl)
 

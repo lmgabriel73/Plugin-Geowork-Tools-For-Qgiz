@@ -84,6 +84,7 @@ class DialogExportarGeoJSONTxtCsv(QDialog):
                 wr = csv.writer(fp, delimiter=sep)
                 wr.writerow(["id", "x", "y"] + lyr.fields().names())
                 for f in lyr.getFeatures():
-                    pt = f.geometry().centroid().asPoint() if f.hasGeometry() else None
+                    g = f.geometry() if (f.hasGeometry() and not f.geometry().isEmpty()) else None
+                    pt = ((next(iter(g.asMultiPoint()), None) if g.isMultipart() else g.asPoint()) if (g and g.type() == 0) else (g.centroid().asPoint() if g else None))
                     wr.writerow([f.id(), f"{pt.x():.3f}" if pt else "", f"{pt.y():.3f}" if pt else ""] + [f[c] for c in lyr.fields().names()])
         self.iface.messageBar().pushMessage("GeoWork 6.5", f"Exportado em: {os.path.basename(arq)}", level=Qgis.Success, duration=5)

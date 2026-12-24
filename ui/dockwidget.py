@@ -52,6 +52,7 @@ WORKFLOW_STAGES = [
         ("6.4", "6.4 Exportar Google Earth (.KMZ/.KML)"),
         ("6.5", "6.5 Exportar GeoJSON / Listagem TXT-CSV"),
         ("6.6", "6.6 Exportar CAD (.DXF) Padronizado por Layers e Cores CTB"),
+        ("6.7", "6.7 Controlador de Vértices (Banco SQLite)"),
     ]),
 ]
 
@@ -163,16 +164,10 @@ class GeoWorkDockWidget(QDockWidget):
         scroll.setWidget(scont)
         main.addWidget(scroll)
 
-        self.status_lbl = QLabel("Pronto • 35 ferramentas carregadas (Etapas 1 a 6)")
+        self.status_lbl = QLabel("Pronto • 36 ferramentas carregadas (Etapas 1 a 6)")
         self.status_lbl.setStyleSheet("font-size: 10.5px; color: #64748B;")
         main.addWidget(self.status_lbl)
         self.setWidget(root)
-
-    def _toggle_all_sections(self):
-        self._all_expanded = not self._all_expanded
-        for sec in self.sections:
-            sec.set_expanded(self._all_expanded)
-        self.btn_toggle_all.setText("▼" if self._all_expanded else "▶")
 
     def _toggle_all_sections(self):
         self._all_expanded = not self._all_expanded

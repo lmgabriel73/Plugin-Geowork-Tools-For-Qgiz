@@ -183,7 +183,7 @@ class DialogLinhasChamadaRotulosExternos(QDialog):
 
         root = proj.layerTreeRoot()
         mg = root.findGroup("GEOWORK - PROJETO INCRA") or root
-        sg = mg.findGroup("02_VETORIZACAO") or mg
+        sg = mg.findGroup("03_CONFRONTANTES_E_LIMITES") or mg
         for lyr in (ln_vl, pt_vl):
             proj.addMapLayer(lyr, False)
             sg.addLayer(lyr)
