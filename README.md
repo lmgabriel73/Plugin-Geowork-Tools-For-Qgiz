@@ -37,3 +37,7 @@ Layout padrão: `PRANCHA_ABNT_INCRA`.
 1. Edite sempre os arquivos dentro de `C:\geowork_tools_qgis`.
 2. Dê duplo clique em `salvar_e_sincronizar_geowork.bat` para espelhar no perfil do QGIS, gerar `.zip` datado e registrar commit Git.
 3. Recarregue o plugin no QGIS.
+
+### Atualização — Controlador de Vértices (6.7) e Fluxo SIGEF (1.4)
+- **1.4 (`ui/dialogs/dialog_1_4_codificar_vertices.py`):** separa a sequência de coleta (`Vertice-M/P/V-0001+` em `VERTICES_IMOVEL`) da codificação oficial SIGEF (`CRED-M/P/V-0001+` em `VERTICES_IMOVEL_PADRAOINCRA`), preservando simbologia, rótulos e histórico no SQLite.
+- **6.7 (`ui/dialogs/dialog_controle_vertices.py` + `core/controle_vertices.py`):** controlador interativo conectado ao banco SQLite (`dados/controle_vertices.db`) com filtros por tipo e numeração, contadores dinâmicos, zoom por duplo clique e renomeação sincronizada com a camada.

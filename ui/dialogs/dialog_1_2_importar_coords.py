@@ -125,6 +125,9 @@ class DialogImportarCoordenadas(QDialog):
         path = self.ed_path.text().strip()
         if not path or not os.path.exists(path): return
         if os.path.splitext(path)[1].lower() in (".dxf", ".shp", ".kml", ".kmz", ".gpkg"):
+            for _old_v in list(QgsProject.instance().mapLayersByName("VERTICES_IMOVEL")):
+                if _old_v.featureCount() == 0:
+                    QgsProject.instance().removeMapLayer(_old_v.id())
             src = QgsVectorLayer(path, "tmp", "ogr")
             if not src.isValid(): return
             tr = QgsCoordinateTransform(src.crs(), QgsProject.instance().crs(), QgsProject.instance())

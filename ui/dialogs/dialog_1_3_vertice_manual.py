@@ -201,6 +201,9 @@ class DialogVerticeManual(QDialog):
         if layers:
             return layers[0]
         authid = proj.crs().authid() or "EPSG:31982"
+        for _old_v in list(QgsProject.instance().mapLayersByName("VERTICES_IMOVEL")):
+            if _old_v.featureCount() == 0:
+                QgsProject.instance().removeMapLayer(_old_v.id())
         vl = QgsVectorLayer(f"Point?crs={authid}", "VERTICES_IMOVEL", "memory")
         vl.dataProvider().addAttributes([
             QgsField("ordem", QVariant.Int),
