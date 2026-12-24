@@ -25,6 +25,29 @@ class ZeroPadSpinBox(QSpinBox):
         return f"{val:04d}"
 
 class DialogCodificarVertices(QDialog):
+    def _lista_credenciados_1_4(self):
+        import re as _re
+        proj = QgsProject.instance()
+        salvos = proj.readListEntry("geowork", "credenciados_sigef", ["KLKM"])[0] or ["KLKM"]
+        encontrados = []
+        for item in salvos:
+            c = _re.sub(r"[^A-Z0-9]", "", str(item).strip().upper())
+            if c and c not in encontrados:
+                encontrados.append(c)
+        try:
+            from ...core.controle_vertices import listar_vertices
+            for row in listar_vertices():
+                cod = (row.get("codigo") or "").strip().upper()
+                m = _re.match(r"^([A-Z0-9]+)-(?:M|P|V)-\d+$", cod)
+                if m and m.group(1) not in encontrados:
+                    encontrados.append(m.group(1))
+        except Exception:
+            pass
+        rt = _re.sub(r"[^A-Z0-9]", "", str(proj.readEntry("geowork", "rt_cred", "KLKM")[0] or "").strip().upper())
+        if rt and rt not in encontrados:
+            encontrados.append(rt)
+        return encontrados or ["KLKM"]
+
     def __init__(self, iface, parent=None):
         super().__init__(parent)
         self.iface = iface
@@ -56,10 +79,15 @@ class DialogCodificarVertices(QDialog):
         grid = QGridLayout(grp_cfg)
 
         cred_saved = QgsProject.instance().readEntry("geowork", "rt_cred", "KLKM")[0] or "KLKM"
-        self.ed_cred = QLineEdit(cred_saved.upper())
-        self.ed_cred.setMaxLength(4)
+        self.ed_cred = QComboBox()
+        self.ed_cred.setEditable(True)
+        self.ed_cred.setMinimumWidth(110)
+        self.ed_cred.addItems(self._lista_credenciados_1_4())
+        self.ed_cred.setCurrentText(QgsProject.instance().readEntry("geowork", "rt_cred", "KLKM")[0] or "KLKM")
+        self.ed_cred.lineEdit().setMaxLength(4)
+        self.ed_cred.lineEdit().setMaxLength(4)
         self.ed_cred.setFixedWidth(90)
-        self.ed_cred.textEdited.connect(lambda t_in: (self.ed_cred.setText(t_in.upper()), self._load_next_from_db()))
+        self.ed_cred.lineEdit().textEdited.connect(lambda t_in: (self.ed_cred.setCurrentText(t_in.upper()), self._load_next_from_db()))
 
         self.box_mpv = QWidget()
         mpv_lay = QHBoxLayout(self.box_mpv)
@@ -183,7 +211,7 @@ class DialogCodificarVertices(QDialog):
         self._notify_open_tools()
 
     def _reset_cred_counters(self):
-        cred = re.sub(r"[^A-Z0-9]", "", self.ed_cred.text().strip().upper()) or "KLKM"
+        cred = re.sub(r"[^A-Z0-9]", "", self.ed_cred.currentText().strip().upper()) or "KLKM"
         db_path = obter_caminho_banco()
         with sqlite3.connect(db_path) as con:
             tbls = [
@@ -203,7 +231,7 @@ class DialogCodificarVertices(QDialog):
         self._notify_open_tools()
 
     def _load_next_from_db(self):
-        cred = re.sub(r"[^A-Z0-9]", "", self.ed_cred.text().strip().upper()) or "KLKM"
+        cred = re.sub(r"[^A-Z0-9]", "", self.ed_cred.currentText().strip().upper()) or "KLKM"
         proj = QgsProject.instance()
         max_num = {"M": 0, "P": 0, "V": 0}
         pat_cred = re.compile(rf"^{re.escape(cred)}-(M|P|V)-(\d+)$")
@@ -344,7 +372,7 @@ class DialogCodificarVertices(QDialog):
         mode = self.cmb_mode.currentData()
         QgsProject.instance().writeEntry("geowork", "coding_mode", mode)
         by_type = mode == "BY_TYPE"
-        cred = re.sub(r"[^A-Z0-9]", "", self.ed_cred.text().strip().upper()) or "KLKM"
+        cred = re.sub(r"[^A-Z0-9]", "", self.ed_cred.currentText().strip().upper()) or "KLKM"
         counters = (
             {"M": int(self.spn_ini_m.text() or 1), "P": int(self.spn_ini_p.text() or 1), "V": int(self.spn_ini_v.text() or 1)}
             if by_type

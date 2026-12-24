@@ -50,6 +50,30 @@ class ConfrontanteDelegate(QStyledItemDelegate):
 
 
 class DialogVerticeManual(QDialog):
+    def _codigos_banco_1_3(self):
+        vistos = []
+        try:
+            try:
+                from ...core.controle_vertices import listar_vertices
+            except Exception:
+                from geowork_tools_qgis.core.controle_vertices import listar_vertices
+            for row in listar_vertices() or []:
+                cod = str(row.get("codigo") or "").strip()
+                if cod and cod not in vistos:
+                    vistos.append(cod)
+        except Exception:
+            pass
+        for nome_lyr in ("VERTICES_IMOVEL_PADRAOINCRA", "VERTICES_IMOVEL"):
+            for lyr in QgsProject.instance().mapLayersByName(nome_lyr):
+                idx = lyr.fields().indexOf("codigo")
+                if idx < 0:
+                    continue
+                for ft in lyr.getFeatures():
+                    cod = str(ft[idx] or "").strip()
+                    if cod and cod not in vistos:
+                        vistos.append(cod)
+        return vistos
+
     def __init__(self, iface, parent=None):
         super().__init__(parent)
         self.iface = iface
@@ -62,7 +86,8 @@ class DialogVerticeManual(QDialog):
         self.setStyleSheet(DARK_SLATE_QSS)
         self._build_ui()
         self._load_vertices()
-        self._set_table_locked(self.table.rowCount() > 0)
+        self._reset_form()
+        self._set_table_locked(False)
 
     def _build_ui(self):
         main = QVBoxLayout(self)
@@ -81,8 +106,12 @@ class DialogVerticeManual(QDialog):
 
         grp_form = QGroupBox("Dados do Vértice")
         grid = QGridLayout(grp_form)
-        self.ed_codigo = QLineEdit()
-        self.ed_codigo.setPlaceholderText("Ex: ABC-M-0001")
+        self.ed_codigo = QComboBox()
+        self.ed_codigo.setEditable(True)
+        self.ed_codigo.setInsertPolicy(QComboBox.NoInsert)
+        self.ed_codigo.addItems(self._codigos_banco_1_3())
+        self.ed_codigo.setCurrentText("")
+        self.ed_codigo.lineEdit().setPlaceholderText("Ex: ABC-M-0001")
         self.cmb_tipo = QComboBox()
         self.cmb_tipo.addItems(["M", "P", "V"])
 
@@ -258,11 +287,11 @@ class DialogVerticeManual(QDialog):
     def _on_map_clicked(self, pt, button):
         if self.click_tool:
             try:
-                self.click_tool.canvasClicked.disconnect(self._on_map_clicked)
+                pass
             except Exception:
                 pass
         if self.prev_tool:
-            self.iface.mapCanvas().setMapTool(self.prev_tool)
+            pass
         self.spn_e.setValue(round(pt.x(), 4))
         self.spn_n.setValue(round(pt.y(), 4))
         self.show()
@@ -349,8 +378,16 @@ class DialogVerticeManual(QDialog):
             last_tipo = self.table.item(self.table.rowCount() - 1, 2).text().strip()
             if last_tipo in ("M", "P", "V"):
                 self.cmb_tipo.setCurrentText(last_tipo)
-        self.ed_codigo.setText(f"{prefix}{nxt:04d}")
+        self.ed_codigo.setCurrentText(f"{prefix}{nxt:04d}")
+        _prox = f"{prefix}{nxt:04d}"
+        self.ed_codigo.blockSignals(True)
+        self.ed_codigo.clear()
+        self.ed_codigo.addItems(self._codigos_banco_1_3())
+        self.ed_codigo.setCurrentText(_prox)
+        self.ed_codigo.blockSignals(False)
         self.ed_conf.setCurrentText("")
+        self.editing_fid = None
+        self.btn_save_v.setText("Adicionar Vértice")
 
     def _on_row_selected(self):
         if getattr(self, "multi_delete_mode", False):
@@ -360,7 +397,7 @@ class DialogVerticeManual(QDialog):
             return
         r = rows[0].row()
         self.editing_fid = self.table.item(r, 0).data(Qt.UserRole)
-        self.ed_codigo.setText(self.table.item(r, 1).text())
+        self.ed_codigo.setCurrentText(self.table.item(r, 1).text())
         self.cmb_tipo.setCurrentText(self.table.item(r, 2).text())
         self.spn_e.setValue(float(self.table.item(r, 3).text()))
         self.spn_n.setValue(float(self.table.item(r, 4).text()))
@@ -372,7 +409,7 @@ class DialogVerticeManual(QDialog):
         vl = self._get_or_create_layer()
         pr = vl.dataProvider()
         cm = self._cols(vl)
-        cod = self.ed_codigo.text().strip() or f"V-{self.table.rowCount() + 1:04d}"
+        cod = self.ed_codigo.currentText().strip() or f"V-{self.table.rowCount() + 1:04d}"
         tipo = self.cmb_tipo.currentText()
         e_v, n_v, z_v = round(self.spn_e.value(), 4), round(self.spn_n.value(), 4), round(self.spn_z.value(), 3)
         conf = self.ed_conf.currentText().strip().upper()
@@ -410,7 +447,7 @@ class DialogVerticeManual(QDialog):
         vl.triggerRepaint()
         self.iface.mapCanvas().refreshAllLayers()
         self._load_vertices()
-        self._set_table_locked(self.table.rowCount() > 0)
+        self._set_table_locked(False)
 
     def _on_table_item_changed(self, item):
         if item.column() != 6:
@@ -427,7 +464,7 @@ class DialogVerticeManual(QDialog):
             if txt:
                 self._auto_fill_confrontante(vl, fid, txt)
                 self._load_vertices()
-        self._set_table_locked(self.table.rowCount() > 0)
+        self._set_table_locked(False)
 
     def _auto_fill_confrontante(self, vl, fid, conf_name):
         cm = self._cols(vl)
@@ -498,7 +535,7 @@ class DialogVerticeManual(QDialog):
             vl.triggerRepaint()
             self.iface.mapCanvas().refreshAllLayers()
         self._load_vertices()
-        self._set_table_locked(self.table.rowCount() > 0)
+        self._set_table_locked(False)
 
     def _set_table_locked(self, locked):
         self.table.setEditTriggers(

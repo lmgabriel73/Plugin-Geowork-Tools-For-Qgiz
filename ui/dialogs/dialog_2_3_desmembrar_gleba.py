@@ -12,7 +12,47 @@ from qgis.core import (
 )
 from ..styles.theme import DARK_SLATE_QSS
 
+def _resolver_camada_perimetro_2_3(proj):
+    from qgis.core import QgsMapLayerType
+    exatas = proj.mapLayersByName("PERIMETRO_IMOVEL")
+    if exatas and exatas[0].featureCount() > 0:
+        return exatas[0]
+    candidatas = [
+        lyr for lyr in proj.mapLayers().values()
+        if lyr.type() == QgsMapLayerType.VectorLayer
+        and lyr.geometryType() == 2
+        and lyr.featureCount() > 0
+        and lyr.name().strip().upper().startswith("PERIMETRO")
+    ]
+    return candidatas[0] if candidatas else None
+
 class DialogDesmembrarGleba(QDialog):
+    def _elevar_glebas_acima_fundo(self, vl):
+        if vl is None:
+            return
+        from qgis.core import QgsMapLayerType
+        root = QgsProject.instance().layerTreeRoot()
+        vl.setOpacity(1.0)
+        vl.setScaleBasedVisibility(False)
+        cur = root.findLayer(vl.id())
+        while cur is not None:
+            cur.setItemVisibilityChecked(True)
+            cur = cur.parent()
+        root.setHasCustomLayerOrder(True)
+        atuais = [lyr for lyr in root.customLayerOrder() if lyr.id() != vl.id()]
+        pontos = [
+            lyr for lyr in atuais
+            if lyr.type() == QgsMapLayerType.VectorLayer and lyr.geometryType() == 0
+        ]
+        outros_vetores = [
+            lyr for lyr in atuais
+            if lyr.type() == QgsMapLayerType.VectorLayer and lyr.geometryType() != 0
+        ]
+        rasters = [lyr for lyr in atuais if lyr.type() != QgsMapLayerType.VectorLayer]
+        root.setCustomLayerOrder(pontos + [vl] + outros_vetores + rasters)
+        vl.triggerRepaint()
+        self.iface.mapCanvas().refreshAllLayers()
+
     def __init__(self, iface, parent=None):
         super().__init__(parent)
         self.iface = iface
@@ -88,7 +128,7 @@ class DialogDesmembrarGleba(QDialog):
 
     def _start_cut_line(self):
         proj = QgsProject.instance()
-        p_lyrs = proj.mapLayersByName("PERIMETRO_IMOVEL")
+        p_lyrs = ([_resolver_camada_perimetro_2_3(proj)] if _resolver_camada_perimetro_2_3(proj) else [])
         if not p_lyrs:
             QMessageBox.warning(self, "Aviso", "Gere primeiro o PERIMETRO_IMOVEL na etapa 2.1.")
             return
@@ -99,6 +139,7 @@ class DialogDesmembrarGleba(QDialog):
         vl.renderer().setSymbol(QgsLineSymbol.createSimple({"color": "#FACC15", "width": "0.9", "line_style": "dash"}))
         cfg = vl.editFormConfig(); cfg.setSuppress(QgsEditFormConfig.SuppressOn); vl.setEditFormConfig(cfg)
         proj.addMapLayer(vl, False)
+        self._elevar_glebas_acima_fundo(vl)
         proj.layerTreeRoot().insertLayer(0, vl)
         self.iface.setActiveLayer(vl)
         vl.startEditing()
@@ -148,7 +189,7 @@ class DialogDesmembrarGleba(QDialog):
         return QgsPointXY(vx, vy)
     def _execute_split(self):
         proj = QgsProject.instance()
-        perim_vl = next(iter(proj.mapLayersByName("PERIMETRO_IMOVEL")), None)
+        perim_vl = next(iter(([_resolver_camada_perimetro_2_3(proj)] if _resolver_camada_perimetro_2_3(proj) else [])), None)
         cut_vl = next(iter(proj.mapLayersByName("LINHA_CORTE_GLEBA")), None)
         if not perim_vl or not cut_vl:
             QMessageBox.warning(self, "Aviso", "Desenhe primeiro a linha de corte atravessando o perímetro.")
@@ -198,6 +239,7 @@ class DialogDesmembrarGleba(QDialog):
         mg = root.findGroup("GEOWORK - PROJETO INCRA") or root.insertGroup(0, "GEOWORK - PROJETO INCRA")
         sg = mg.findGroup("01_VERTICES_E_PERIMETRO") or mg.addGroup("01_VERTICES_E_PERIMETRO")
         proj.addMapLayer(g_vl, False); sg.addLayer(g_vl)
+        self._elevar_glebas_acima_fundo(g_vl)
         v_vl = next(iter(proj.mapLayersByName("VERTICES_IMOVEL")), None)
         self._cut_existing_ids, self._cut_created_ids = [], []
         if v_vl:
@@ -241,7 +283,7 @@ class DialogDesmembrarGleba(QDialog):
         self.iface.messageBar().pushMessage("GeoWork 2.3", f"Imóvel desmembrado em {len(parts)} glebas!", level=Qgis.Success, duration=4)
     def _execute_split(self):
         proj = QgsProject.instance()
-        perim_vl = next(iter(proj.mapLayersByName("PERIMETRO_IMOVEL")), None)
+        perim_vl = next(iter(([_resolver_camada_perimetro_2_3(proj)] if _resolver_camada_perimetro_2_3(proj) else [])), None)
         cut_vl = next(iter(proj.mapLayersByName("LINHA_CORTE_GLEBA")), None)
         if not perim_vl or not cut_vl:
             QMessageBox.warning(self, "Aviso", "Desenhe primeiro a linha de corte atravessando o perímetro.")
@@ -291,6 +333,7 @@ class DialogDesmembrarGleba(QDialog):
         mg = root.findGroup("GEOWORK - PROJETO INCRA") or root.insertGroup(0, "GEOWORK - PROJETO INCRA")
         sg = mg.findGroup("01_VERTICES_E_PERIMETRO") or mg.addGroup("01_VERTICES_E_PERIMETRO")
         proj.addMapLayer(g_vl, False); sg.addLayer(g_vl)
+        self._elevar_glebas_acima_fundo(g_vl)
         v_vl = next(iter(proj.mapLayersByName("VERTICES_IMOVEL")), None)
         self._cut_existing_ids, self._cut_created_ids = [], []
         if v_vl:

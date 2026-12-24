@@ -13,6 +13,47 @@ from qgis.core import (
 from ..styles.theme import DARK_SLATE_QSS
 
 class DialogOffsetFaixa(QDialog):
+    def _buscar_perimetro_ativo(self):
+        from qgis.core import QgsMapLayerType
+        exato = self._find_layer_by_name("PERIMETRO_IMOVEL")
+        if exato is not None and exato.featureCount() > 0:
+            return exato
+        for lyr in QgsProject.instance().mapLayers().values():
+            if (
+                lyr.type() == QgsMapLayerType.VectorLayer
+                and lyr.geometryType() == 2
+                and lyr.featureCount() > 0
+                and lyr.name().strip().upper().startswith("PERIMETRO")
+            ):
+                return lyr
+        return None
+
+    def _elevar_acima_fundo_2_5(self, vl):
+        if vl is None:
+            return
+        from qgis.core import QgsMapLayerType
+        root = QgsProject.instance().layerTreeRoot()
+        vl.setOpacity(1.0)
+        vl.setScaleBasedVisibility(False)
+        cur = root.findLayer(vl.id())
+        while cur is not None:
+            cur.setItemVisibilityChecked(True)
+            cur = cur.parent()
+        root.setHasCustomLayerOrder(True)
+        atuais = [lyr for lyr in root.customLayerOrder() if lyr.id() != vl.id()]
+        pontos = [
+            lyr for lyr in atuais
+            if lyr.type() == QgsMapLayerType.VectorLayer and lyr.geometryType() == 0
+        ]
+        outros_vetores = [
+            lyr for lyr in atuais
+            if lyr.type() == QgsMapLayerType.VectorLayer and lyr.geometryType() != 0
+        ]
+        rasters = [lyr for lyr in atuais if lyr.type() != QgsMapLayerType.VectorLayer]
+        root.setCustomLayerOrder(pontos + [vl] + outros_vetores + rasters)
+        vl.triggerRepaint()
+        self.iface.mapCanvas().refreshAllLayers()
+
     def __init__(self, iface, parent=None):
         super().__init__(parent)
         self.iface = iface
@@ -478,7 +519,7 @@ class DialogOffsetFaixa(QDialog):
             l_lyr.dataProvider().addAttributes([QgsField("offset_m", QMetaType.Type.Double), QgsField("lado", QMetaType.Type.QString), QgsField("lote_id", QMetaType.Type.QString)])
             l_lyr.updateFields()
             l_lyr.renderer().setSymbol(QgsLineSymbol.createSimple({"color": hex_color, "width": "0.8", "line_style": "dash"}))
-            QgsProject.instance().addMapLayer(l_lyr, False); QgsProject.instance().layerTreeRoot().insertLayer(0, l_lyr)
+            QgsProject.instance().addMapLayer(l_lyr, False); QgsProject.instance().layerTreeRoot().insertLayer(0, l_lyr); self._elevar_acima_fundo_2_5(l_lyr)
         g_multi = QgsGeometry.unaryUnion(linhas_offset); g_multi.convertToMultiType(); fl = QgsFeature(l_lyr.fields()); fl.setGeometry(g_multi); fl.setAttributes([round(dist, 2), side, lote_id])
         l_lyr.dataProvider().addFeatures([fl]); l_lyr.updateExtents(); l_lyr.reload(); l_lyr.triggerRepaint(); l_lyr.reload(); l_lyr.triggerRepaint()
 
@@ -523,7 +564,7 @@ class DialogOffsetFaixa(QDialog):
         modo, preset_lbl = self.cmb_modo.currentData(), self.cmb_tipo.currentText()
         lyr_name, _, hex_color = self.cmb_tipo.currentData()
         dist, side = self.spn_dist.value(), self.cmb_side.currentData()
-        perim_lyr = self._find_layer_by_name("PERIMETRO_IMOVEL")
+        perim_lyr = self._buscar_perimetro_ativo()
         perim_geom = QgsGeometry.unaryUnion([f.geometry() for f in perim_lyr.getFeatures() if f.hasGeometry()]) if perim_lyr else None
         if side in ("INTERNAL", "EXTERNAL") and not perim_geom: return
         if modo == "VERTICES":
@@ -552,7 +593,7 @@ class DialogOffsetFaixa(QDialog):
                     out_lyr.dataProvider().addAttributes([QgsField("tipo_faixa", QMetaType.Type.QString), QgsField("largura_m", QMetaType.Type.Double), QgsField("lado", QMetaType.Type.QString), QgsField("area_m2", QMetaType.Type.Double), QgsField("area_ha", QMetaType.Type.Double), QgsField("lote_id", QMetaType.Type.QString)])
                     out_lyr.updateFields()
                     out_lyr.renderer().setSymbol(QgsFillSymbol.createSimple({"color": f"{hex_color}55", "outline_color": hex_color, "outline_width": "0.6"}))
-                    QgsProject.instance().addMapLayer(out_lyr)
+                    QgsProject.instance().addMapLayer(out_lyr); self._elevar_acima_fundo_2_5(out_lyr)
                 area_m2, area_ha = round(final_geom.area(), 2), round(final_geom.area() / 10000.0, 4)
                 fo = QgsFeature(out_lyr.fields()); fo.setGeometry(final_geom); fo.setAttributes([preset_lbl, round(dist, 2), side, area_m2, area_ha, lote_id])
                 out_lyr.dataProvider().addFeatures([fo]); out_lyr.updateExtents()

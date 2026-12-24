@@ -26,6 +26,92 @@ class DialogControleVertices(QDialog):
     PAT_BY_TYPE = re.compile(r"^[A-Z]{4}-(M|P|V)-\d{4,}$")
     PAT_GLOBAL = re.compile(r"^Vertice-(M|P|V)-\d{4,}$")
 
+    def _lista_credenciados(self):
+        import re
+        proj = QgsProject.instance()
+        salvos = proj.readListEntry("geowork", "credenciados_sigef", ["KLKM"])[0] or ["KLKM"]
+        encontrados = []
+        for item in salvos:
+            c = re.sub(r"[^A-Z0-9]", "", str(item).strip().upper())
+            if c and c not in encontrados:
+                encontrados.append(c)
+        for row in listar_vertices():
+            cod = (row.get("codigo") or "").strip().upper()
+            m = re.match(r"^([A-Z0-9]+)-(?:M|P|V)-\d+$", cod)
+            if m and m.group(1) not in encontrados:
+                encontrados.append(m.group(1))
+        return encontrados or ["KLKM"]
+
+    def _cred_atual(self):
+        import re
+        w = self.ed_cred
+        raw = w.currentText() if hasattr(w, "currentText") else w.text()
+        return re.sub(r"[^A-Z0-9]", "", str(raw or "").strip().upper()) or "KLKM"
+
+    def _spinboxes_seq(self):
+        import re as _re
+        mapa = {}
+        for tp in ("M", "P", "V"):
+            for cand in (f"spn_{tp.lower()}", f"spn_seq_{tp.lower()}", f"sb_{tp.lower()}", f"spin_{tp.lower()}"):
+                w = getattr(self, cand, None)
+                if w is not None and hasattr(w, "value"):
+                    mapa[tp] = w
+                    break
+        if len(mapa) < 3:
+            achados = []
+            for nome, val in vars(self).items():
+                if hasattr(val, "value") and hasattr(val, "setValue") and _re.search(r"(?:^|_)(?:m|p|v)(?:$|_)", nome.lower()):
+                    achados.append((nome, val))
+            for tp in ("M", "P", "V"):
+                if tp not in mapa:
+                    for nome, val in achados:
+                        if _re.search(rf"(?:^|_){tp.lower()}(?:$|_)", nome.lower()):
+                            mapa[tp] = val
+                            break
+        return mapa
+
+    def _carregar_seq_cred(self, *_args):
+        if hasattr(self, "_load_cred_seq"):
+            try:
+                self._load_cred_seq()
+                return
+            except Exception:
+                pass
+        cred = self._cred_atual()
+        proj = QgsProject.instance()
+        for tp, spn in self._spinboxes_seq().items():
+            val = int(proj.readNumEntry("geowork", f"seq_ini_{cred}_{tp}", 1)[0])
+            spn.setValue(max(1, val))
+
+    def _salvar_cred_e_seq(self):
+        cred = self._cred_atual()
+        proj = QgsProject.instance()
+        lista = self._lista_credenciados()
+        if cred not in lista:
+            lista.append(cred)
+        proj.writeEntry("geowork", "credenciados_sigef", lista)
+        for tp, spn in self._spinboxes_seq().items():
+            proj.writeEntry("geowork", f"seq_ini_{cred}_{tp}", int(spn.value()))
+        if hasattr(self.ed_cred, "addItems"):
+            self.ed_cred.blockSignals(True)
+            self.ed_cred.clear()
+            self.ed_cred.addItems(lista)
+            self.ed_cred.setCurrentText(cred)
+            self.ed_cred.blockSignals(False)
+
+    def _remover_cred_atual(self):
+        cred = self._cred_atual()
+        proj = QgsProject.instance()
+        lista = [c for c in self._lista_credenciados() if c != cred] or ["KLKM"]
+        proj.writeEntry("geowork", "credenciados_sigef", lista)
+        if hasattr(self.ed_cred, "addItems"):
+            self.ed_cred.blockSignals(True)
+            self.ed_cred.clear()
+            self.ed_cred.addItems(lista)
+            self.ed_cred.setCurrentText(lista[0])
+            self.ed_cred.blockSignals(False)
+        self._carregar_seq_cred()
+
     def __init__(self, iface, parent=None):
         super().__init__(parent)
         self.iface = iface
@@ -81,10 +167,15 @@ class DialogControleVertices(QDialog):
 
         seq_row = QHBoxLayout()
         seq_row.addWidget(QLabel("Credenciado SIGEF:"))
-        self.ed_cred = QLineEdit(QgsProject.instance().readEntry("geowork", "rt_cred", "KLKM")[0] or "KLKM")
-        self.ed_cred.setMaxLength(4)
+        self.ed_cred = QComboBox()
+        self.ed_cred.setEditable(True)
+        self.ed_cred.setMinimumWidth(110)
+        self.ed_cred.addItems(self._lista_credenciados())
+        self.ed_cred.currentTextChanged.connect(self._carregar_seq_cred)
+        self.ed_cred.setCurrentText(QgsProject.instance().readEntry("geowork", "rt_cred", "KLKM")[0] or "KLKM")
+        self.ed_cred.lineEdit().setMaxLength(4)
         self.ed_cred.setFixedWidth(74)
-        self.ed_cred.textEdited.connect(lambda t_in: (self.ed_cred.setText(t_in.upper()), self._load_cred_seq()))
+        self.ed_cred.lineEdit().textEdited.connect(lambda t_in: (self.ed_cred.lineEdit().setText(t_in.upper()), self._load_cred_seq()))
         seq_row.addWidget(self.ed_cred)
         self.spn_m = ZeroPadSpinBox()
         self.spn_p = ZeroPadSpinBox()
@@ -97,7 +188,7 @@ class DialogControleVertices(QDialog):
             seq_row.addWidget(spn)
         btn_save_seq = QPushButton("Salvar Sequência Inicial")
         btn_save_seq.setObjectName("BtnSuccess")
-        btn_save_seq.clicked.connect(self._save_cred_seq)
+        btn_save_seq.clicked.connect(lambda: (self._salvar_cred_e_seq(), self._save_cred_seq()))
         seq_row.addWidget(btn_save_seq)
         btn_zero_all = QPushButton("Zerar Banco Completo")
         btn_zero_all.setObjectName("BtnDanger")
@@ -138,7 +229,7 @@ class DialogControleVertices(QDialog):
         main.addLayout(footer)
 
     def _cred_clean(self):
-        return re.sub(r"[^A-Z0-9]", "", self.ed_cred.text().strip().upper()) or "KLKM"
+        return re.sub(r"[^A-Z0-9]", "", self._cred_atual().strip().upper()) or "KLKM"
 
     def _notify_1_4(self):
         for w in QApplication.topLevelWidgets():
@@ -157,7 +248,7 @@ class DialogControleVertices(QDialog):
                 tp, num = m.group(1), int(m.group(2))
                 if num > max_num[tp]:
                     max_num[tp] = num
-        for tp, spn in [("M", self.spn_m), ("P", self.spn_p), ("V", self.spn_v)]:
+        for tp, spn in self._spinboxes_seq().items():
             cfg = proj.readNumEntry("geowork", f"seq_ini_{cred}_{tp}", 1)[0]
             spn.setValue(max(1, int(cfg), max_num[tp] + 1))
 
@@ -189,7 +280,7 @@ class DialogControleVertices(QDialog):
             con.commit()
         cred = self._cred_clean()
         proj = QgsProject.instance()
-        for tp, spn in [("M", self.spn_m), ("P", self.spn_p), ("V", self.spn_v)]:
+        for tp, spn in self._spinboxes_seq().items():
             proj.writeEntry("geowork", f"seq_ini_{cred}_{tp}", 1)
             spn.setValue(1)
         self._refresh()

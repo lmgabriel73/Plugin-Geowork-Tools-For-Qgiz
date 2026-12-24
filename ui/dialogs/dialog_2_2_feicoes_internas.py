@@ -21,6 +21,102 @@ INTERNAL_CLASSES = [
 ]
 
 class DialogFeicoesInternas(QDialog):
+    def _aplicar_rotulo_area(self, vl):
+        if vl is None or vl.geometryType() not in (1, 2):
+            return
+        from qgis.PyQt.QtGui import QColor, QFont
+        from qgis.core import (
+            QgsPalLayerSettings,
+            QgsTextBufferSettings,
+            QgsTextFormat,
+            QgsVectorLayerSimpleLabeling,
+        )
+        regras = [
+            (("RESERVA",), "Reserva Legal"),
+            (("CONSOLIDADA", "LAVOURA", "PASTAGEM"), "Área Rural Consolidada"),
+            (("REMANESCENTE", "VEGETACAO", "VEGETAÇÃO", "NATIVA"), "Remanescente de Vegetação Nativa"),
+            (("BENFEITORIA", "EDIFICAC", "EDIFICAÇ", "ACUDE", "AÇUDE"), "Benfeitorias"),
+            (("HIDRO", "RIO", "CORREGO", "CÓRREGO", "DRENAGEM"), "Hidrografia"),
+            (("ESTRADA", "ACESSO", "SERVID"), "Estradas e Acessos"),
+            (("CERCA", "CARREADOR"), "Cercas Internas"),
+            (("APP", "PRESERVAC", "PRESERVAÇÃO"), "APP"),
+        ]
+        chave = vl.name().strip().upper()
+        titulo = next(
+            (rot for kws, rot in regras if any(k in chave for k in kws)),
+            None,
+        )
+        if titulo is None:
+            return
+        crs_dest = (
+            self.iface.mapCanvas().mapSettings().destinationCrs().authid()
+            or "EPSG:31982"
+        )
+        geom_m = f"transform($geometry, layer_property(@layer, 'crs'), '{crs_dest}')"
+        quebra = chr(92) + "n"
+        pal = QgsPalLayerSettings()
+        pal.isExpression = True
+        if vl.geometryType() == 2:
+            pal.fieldName = (
+                f"'{titulo}{quebra}(' || "
+                f"format_number(area({geom_m}), 2, 'pt_BR') || 'm² / ' || "
+                f"format_number(area({geom_m}) / 10000, 4, 'pt_BR') || 'ha)'"
+            )
+        else:
+            pal.fieldName = (
+                f"'{titulo}{quebra}(' || "
+                f"format_number(length({geom_m}), 2, 'pt_BR') || 'm / ' || "
+                f"format_number(length({geom_m}) / 1000, 3, 'pt_BR') || 'km)'"
+            )
+            pal.placement = QgsPalLayerSettings.Line
+        pal.multilineAlign = QgsPalLayerSettings.MultiCenter
+        fmt = QgsTextFormat()
+        fmt.setFont(QFont("Arial", 9, QFont.Bold))
+        fmt.setColor(QColor("#F8FAFC"))
+        buf = QgsTextBufferSettings()
+        buf.setEnabled(True)
+        buf.setSize(1.0)
+        buf.setColor(QColor("#0F172A"))
+        fmt.setBuffer(buf)
+        pal.setFormat(fmt)
+        vl.setLabeling(QgsVectorLayerSimpleLabeling(pal))
+        vl.setLabelsEnabled(True)
+        vl.triggerRepaint()
+
+    def _reaplicar_rotulos_2_2(self):
+        from qgis.core import QgsMapLayerType
+        for lyr in QgsProject.instance().mapLayers().values():
+            if lyr.type() == QgsMapLayerType.VectorLayer and lyr.geometryType() in (1, 2):
+                self._aplicar_rotulo_area(lyr)
+        self.iface.mapCanvas().refresh()
+
+    def _garantir_visivel_acima_fundo(self, vl):
+        if vl is None:
+            return
+        from qgis.core import QgsMapLayerType
+        proj = QgsProject.instance()
+        root = proj.layerTreeRoot()
+        vl.setOpacity(1.0)
+        vl.setScaleBasedVisibility(False)
+        node = root.findLayer(vl.id())
+        cur = node
+        while cur is not None:
+            cur.setItemVisibilityChecked(True)
+            cur = cur.parent()
+        root.setHasCustomLayerOrder(True)
+        atuais = [lyr for lyr in root.customLayerOrder() if lyr.id() != vl.id()]
+        vetores_topo = []
+        fundos = []
+        for lyr in atuais:
+            if lyr.type() == QgsMapLayerType.VectorLayer and lyr.geometryType() == 0:
+                vetores_topo.append(lyr)
+            elif lyr.type() == QgsMapLayerType.VectorLayer:
+                fundos.append(lyr)
+        rasters = [lyr for lyr in atuais if lyr.type() != QgsMapLayerType.VectorLayer]
+        root.setCustomLayerOrder(vetores_topo + [vl] + fundos + rasters)
+        vl.triggerRepaint()
+        self.iface.mapCanvas().refreshAllLayers()
+
     def __init__(self, iface, parent=None):
         super().__init__(parent)
         self.iface = iface
@@ -118,6 +214,7 @@ class DialogFeicoesInternas(QDialog):
                 sym = QgsLineSymbol.createSimple({"color": color, "width": "0.65"})
             vl.renderer().setSymbol(sym)
             proj.addMapLayer(vl, False)
+            self._garantir_visivel_acima_fundo(vl)
             sg.addLayer(vl)
 
         self.iface.setActiveLayer(vl)
