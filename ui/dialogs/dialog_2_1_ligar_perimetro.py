@@ -140,10 +140,14 @@ class DialogLigarPerimetro(QDialog):
         while cur is not None:
             cur.setItemVisibilityChecked(True)
             cur = cur.parent()
-        if root.hasCustomLayerOrder():
-            ordem = [lyr for lyr in root.customLayerOrder() if lyr.id() != vl_per.id()]
-            ordem.insert(0, vl_per)
-            root.setCustomLayerOrder(ordem)
+        vl_per.setOpacity(1.0)
+        vl_per.setScaleBasedVisibility(False)
+        root.setHasCustomLayerOrder(True)
+        base = [
+            lyr for lyr in root.layerOrder()
+            if lyr.id() not in (vl_per.id(), src.id())
+        ]
+        root.setCustomLayerOrder([src, vl_per] + base)
         vl_per.triggerRepaint()
         self.iface.mapCanvas().refreshAllLayers()
         self.iface.messageBar().pushMessage(
