@@ -15,8 +15,6 @@ from ...core.controle_vertices import (
     ler_codigo_vertice,
     listar_vertices,
     obter_caminho_banco,
-    renomear_codigo,
-    sincronizar_de_camada,
 )
 
 class ZeroPadSpinBox(QSpinBox):
@@ -121,19 +119,6 @@ class DialogControleVertices(QDialog):
         mode_row.addWidget(self.cmb_mode, 1)
         main.addLayout(mode_row)
 
-        ren_row = QHBoxLayout()
-        ren_row.addWidget(QLabel("Código atual:"))
-        self.ed_old = QLineEdit()
-        ren_row.addWidget(self.ed_old)
-        ren_row.addWidget(QLabel("Novo código:"))
-        self.ed_new = QLineEdit()
-        ren_row.addWidget(self.ed_new)
-        btn_ren = QPushButton("Renomear (Banco + Camada)")
-        btn_ren.setObjectName("BtnPrimary")
-        btn_ren.clicked.connect(self._rename)
-        ren_row.addWidget(btn_ren)
-        main.addLayout(ren_row)
-
         self.tbl = QTableWidget(0, 7)
         self.tbl.setHorizontalHeaderLabels(
             ["Código", "Tipo", "Numeração", "Este / Lon", "Norte / Lat", "Altitude", "Confrontante"]
@@ -141,15 +126,10 @@ class DialogControleVertices(QDialog):
         self.tbl.setSelectionBehavior(QAbstractItemView.SelectRows)
         self.tbl.setAlternatingRowColors(True)
         self.tbl.horizontalHeader().setSectionResizeMode(QHeaderView.Stretch)
-        self.tbl.itemSelectionChanged.connect(self._on_select)
         self.tbl.cellDoubleClicked.connect(self._focus_vertex)
         main.addWidget(self.tbl, 1)
 
         footer = QHBoxLayout()
-        btn_sync = QPushButton("Sincronizar de VERTICES_IMOVEL")
-        btn_sync.setObjectName("BtnSuccess")
-        btn_sync.clicked.connect(self._sync)
-        footer.addWidget(btn_sync)
         footer.addStretch()
         btn_close = QPushButton("Fechar")
         btn_close.setObjectName("BtnClose")
@@ -234,11 +214,6 @@ class DialogControleVertices(QDialog):
             return "GLOBAL", "Padrão (Vertice)"
         return "OTHER", "Outro"
 
-    def _on_select(self):
-        row = self.tbl.currentRow()
-        if row >= 0 and self.tbl.item(row, 0):
-            self.ed_old.setText(self.tbl.item(row, 0).text())
-
     def _refresh(self):
         self._all_rows = listar_vertices()
         self._apply_filter()
@@ -304,47 +279,3 @@ class DialogControleVertices(QDialog):
                 self.iface.mapCanvas().setExtent(box)
                 self.iface.mapCanvas().refresh()
                 break
-
-    def _sync(self):
-        vl = next(iter(QgsProject.instance().mapLayersByName(CAMADA_VERTICES)), None)
-        if not vl:
-            self.iface.messageBar().pushMessage(
-                "GeoWork 6.7", "Camada VERTICES_IMOVEL não encontrada.", level=Qgis.Warning, duration=4
-            )
-            return
-        qtd = sincronizar_de_camada(vl)
-        self._load_cred_seq()
-        self._refresh()
-        self._notify_1_4()
-        self.iface.messageBar().pushMessage(
-            "GeoWork 6.7", f"{qtd} vértice(s) sincronizado(s) no SQLite.", level=Qgis.Success, duration=4
-        )
-
-    def _rename(self):
-        antigo = self.ed_old.text().strip()
-        novo = self.ed_new.text().strip()
-        if not antigo or not novo or antigo == novo:
-            return
-        if not renomear_codigo(antigo, novo):
-            self.iface.messageBar().pushMessage(
-                "GeoWork 6.7", f"Código não encontrado ou duplicado: {novo}", level=Qgis.Warning, duration=4
-            )
-            return
-        vl = next(iter(QgsProject.instance().mapLayersByName(CAMADA_VERTICES)), None)
-        if vl:
-            campo = campo_codigo_na_camada(vl)
-            idx_cod = vl.fields().indexOf(campo) if campo else -1
-            if idx_cod >= 0:
-                with edit(vl):
-                    for ft in vl.getFeatures():
-                        if ler_codigo_vertice(ft) == antigo:
-                            vl.changeAttributeValue(ft.id(), idx_cod, novo)
-                vl.triggerRepaint()
-                self.iface.mapCanvas().refreshAllLayers()
-        self.ed_old.setText(novo)
-        self.ed_new.clear()
-        self._refresh()
-        self._notify_1_4()
-        self.iface.messageBar().pushMessage(
-            "GeoWork 6.7", f"Renomeado no banco e na camada: {antigo} -> {novo}", level=Qgis.Success, duration=4
-        )
