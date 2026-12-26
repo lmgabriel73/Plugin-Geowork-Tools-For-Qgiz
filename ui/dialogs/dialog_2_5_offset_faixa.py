@@ -28,6 +28,26 @@ class DialogOffsetFaixa(QDialog):
                 return lyr
         return None
 
+    def _garantir_categoria_v_2_5(self, vl):
+        from qgis.core import QgsCategorizedSymbolRenderer, QgsMarkerSymbol, QgsRendererCategory
+        if vl is None:
+            return
+        rend = vl.renderer()
+        if not isinstance(rend, QgsCategorizedSymbolRenderer):
+            return
+        for i, c in enumerate(rend.categories()):
+            if str(c.value()).strip().upper() == "V":
+                rend.updateCategoryRenderState(i, True)
+                return
+        sym = QgsMarkerSymbol.createSimple({
+            "name": "triangle",
+            "color": "#F59E0B",
+            "outline_color": "#0F172A",
+            "outline_width": "0.5",
+            "size": "3.4",
+        })
+        rend.addCategory(QgsRendererCategory("V", sym, "Vértice Virtual (V)", True))
+
     def _elevar_acima_fundo_2_5(self, vl):
         if vl is None:
             return
@@ -36,9 +56,8 @@ class DialogOffsetFaixa(QDialog):
         vl.setOpacity(1.0)
         vl.setScaleBasedVisibility(False)
         cur = root.findLayer(vl.id())
-        while cur is not None:
-            cur.setItemVisibilityChecked(True)
-            cur = cur.parent()
+        if cur is not None:
+            cur.setItemVisibilityCheckedParentRecursive(True)
         root.setHasCustomLayerOrder(True)
         atuais = [lyr for lyr in root.customLayerOrder() if lyr.id() != vl.id()]
         pontos = [
@@ -537,6 +556,19 @@ class DialogOffsetFaixa(QDialog):
             for v in gl.vertices():
                 p_xy = QgsPointXY(v.x(), v.y())
                 if not any(p_xy.distance(p_ex) < 0.005 for p_ex in novos_pts): novos_pts.append(p_xy)
+        src_crs = QgsCoordinateReferenceSystem(crs_auth)
+        if src_crs.isValid() and v_lyr.crs().isValid() and src_crs != v_lyr.crs():
+            tr_v = QgsCoordinateTransform(src_crs, v_lyr.crs(), QgsProject.instance())
+            novos_pts = [tr_v.transform(pt) for pt in novos_pts]
+        idx_ord = v_lyr.fields().indexFromName('ordem')
+        max_ord = 0
+        if idx_ord >= 0:
+            for f_ex in v_lyr.getFeatures():
+                try:
+                    if f_ex[idx_ord] is not None:
+                        max_ord = max(max_ord, int(f_ex[idx_ord]))
+                except Exception:
+                    pass
         v_lyr.startEditing(); novas_feats, cods_gerados = [], []
         for idx, pt in enumerate(novos_pts, start=1):
             cod_novo = f"{prefixo}{max_num + idx:04d}"; cods_gerados.append((cod_novo, pt)); pt_geo = tr.transform(pt)
@@ -551,6 +583,10 @@ class DialogOffsetFaixa(QDialog):
                 elif fn_l in ("lat", "latitude"): fv[fn] = round(pt_geo.y(), 8)
                 elif fn_l in ("lon", "long", "longitude"): fv[fn] = round(pt_geo.x(), 8)
             novas_feats.append(fv)
+        if idx_ord >= 0:
+            for k_i, nf in enumerate(novas_feats, 1):
+                nf[idx_ord] = max_ord + k_i
+        v_lyr.setSubsetString('')
         v_lyr.addFeatures(novas_feats); v_lyr.commitChanges()
         mapa_fids = {str(f[campo_cod]).strip(): f.id() for f in v_lyr.getFeatures() if campo_cod and f[campo_cod]}
         lista_tab = [(mapa_fids.get(c), c, p) for c, p in cods_gerados]
