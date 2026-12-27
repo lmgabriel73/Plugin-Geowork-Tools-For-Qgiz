@@ -1,0 +1,70 @@
+ORIENTAÇÕES DE USO DO GEOWORK TOOLS FOR QGIS EM OUTROS PCs SEM CONFLITOS
+========================================================================
+
+1. INSTALAR EM UM PC NOVO (PRIMEIRA VEZ)
+----------------------------------------
+1.1. Instale o QGIS 3.x e o Git na nova máquina.
+1.2. Clone o repositório direto em C:\geowork_tools_qgis:
+
+     git clone https://github.com C:\geowork_tools_qgis
+
+1.3. Espelhe o código na pasta de plugins do perfil ativo do QGIS usando
+     robocopy, preservando um eventual banco SQLite já existente na máquina:
+
+     $dst = Join-Path $env:APPDATA 'QGIS\QGIS3\profiles\default\python\plugins\geowork_tools_qgis'
+     robocopy 'C:\geowork_tools_qgis' $dst /MIR /XD '.git' '__pycache__' /XF '*.pyc' 'controle_vertices.db' 'controle_vertices.db-wal' 'controle_vertices.db-shm'
+
+1.4. Abra o QGIS, acesse Complementos -> Gerenciar e Instalar Complementos
+     -> Instalados e ative "GeoWork Tools for QGIS".
+
+
+2. ATUALIZAR UM PC QUE JÁ TEM O PLUGIN
+--------------------------------------
+2.1. Antes de puxar mudanças do GitHub, confira se há alterações locais soltas:
+
+     Set-Location 'C:\geowork_tools_qgis'
+     git status -s
+
+2.2. Puxe a versão mais recente da branch main:
+
+     git pull --ff-only origin main
+
+     Observação: se preferir congelar uma máquina de produção na versão
+     estável testada (v1.0.0) em vez de acompanhar commits novos, use:
+
+     git fetch --tags
+     git checkout v1.0.0
+
+2.3. Rode novamente o comando robocopy do item 1.3 e clique em
+     "Reload plugin: geowork_tools_qgis" (ou reinicie o QGIS).
+
+
+3. CUIDADOS PARA EVITAR CONFLITOS DE DADOS, SEQUÊNCIAS E CAMINHOS
+-----------------------------------------------------------------
+- Banco SQLite (dados\controle_vertices.db):
+  Não versione o banco em uso no Git. Se dois PCs editarem o mesmo arquivo
+  rastreado, o git pull gera conflito binário. Mantenha-o no .gitignore
+  (e rode "git rm --cached dados/controle_vertices.db" caso ainda esteja
+  rastreado), fazendo backup separado ou por projeto/cliente.
+
+- Sequências M, P e V entre máquinas:
+  Os contadores seq_ini_{CRED}_{M|P|V} e a lista credenciados_sigef ficam
+  salvos no arquivo de projeto do QGIS (.qgz/.qgs). Abra o mesmo .qgz em
+  um PC por vez ou defina credenciados/faixas numéricas diferentes por
+  máquina na janela 6.7 (ex.: PC 1 a partir de 1 e PC 2 a partir de 5001).
+
+- Arquivos de projeto e camadas:
+  Salve o .qgz e as camadas vetoriais na mesma pasta do imóvel usando
+  caminhos relativos (Projeto -> Propriedades -> Geral -> Salvar caminhos:
+  Relativo), evitando caminhos presos ao usuário de um único Windows.
+
+- Edição de código:
+  Concentre alterações sempre em C:\geowork_tools_qgis e execute
+  "git pull --ff-only" antes de editar em outra máquina, evitando alterar
+  arquivos diretamente dentro de %APPDATA%\...\plugins\geowork_tools_qgis.
+
+Como usar o script instalar_ou_atualizar_geowork.ps1:
+- Acompanhar a branch main:
+  powershell -ExecutionPolicy Bypass -File .\instalar_ou_atualizar_geowork.ps1
+- Fixar na versão estável v1.0.0:
+  powershell -ExecutionPolicy Bypass -File .\instalar_ou_atualizar_geowork.ps1 -Tag v1.0.0
