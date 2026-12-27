@@ -41,3 +41,7 @@ Layout padrão: `PRANCHA_ABNT_INCRA`.
 ### Atualização — Controlador de Vértices (6.7) e Fluxo SIGEF (1.4)
 - **1.4 (`ui/dialogs/dialog_1_4_codificar_vertices.py`):** separa a sequência de coleta (`Vertice-M/P/V-0001+` em `VERTICES_IMOVEL`) da codificação oficial SIGEF (`CRED-M/P/V-0001+` em `VERTICES_IMOVEL_PADRAOINCRA`), preservando simbologia, rótulos e histórico no SQLite.
 - **6.7 (`ui/dialogs/dialog_controle_vertices.py` + `core/controle_vertices.py`):** controlador interativo conectado ao banco SQLite (`dados/controle_vertices.db`) com filtros por tipo e numeração, contadores dinâmicos, zoom por duplo clique e renomeação sincronizada com a camada.
+
+### Novidades — Versão v1.0.0
+Veja o histórico em [CHANGELOG.md](CHANGELOG.md).
+
