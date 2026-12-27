@@ -45,3 +45,8 @@ Layout padrão: `PRANCHA_ABNT_INCRA`.
 ### Novidades — Versão v1.0.0
 Veja o histórico em [CHANGELOG.md](CHANGELOG.md).
 
+- **1.3 (ui/dialogs/dialog_1_3_vertice_manual.py):** captura contínua no mapa, destravamento após inserção e seletor de códigos com leitura do banco SQLite e das camadas de vértices.
+- **1.4 e 6.7 (ui/dialogs/dialog_1_4_codificar_vertices.py e ui/dialogs/dialog_controle_vertices.py):** múltiplos credenciados SIGEF em seletor editável com sequências M, P e V independentes.
+- **2.2 (ui/dialogs/dialog_2_2_feicoes_internas.py):** rótulos por expressão em duas linhas com medidas (m²/ha e m/km) reaplicados após a criação das camadas.
+- **2.3 (ui/dialogs/dialog_2_3_desmembrar_gleba.py):** detecção dinâmica de camadas PERIMETRO_* e ordenação acima do mapa de fundo.
+- **2.5 (ui/dialogs/dialog_2_5_offset_faixa.py):** preenchimento de ordem sequencial, categoria V no renderizador categorizado e visibilidade recursiva na árvore de camadas.
