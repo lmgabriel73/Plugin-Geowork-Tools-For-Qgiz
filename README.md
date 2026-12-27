@@ -50,3 +50,7 @@ Veja o histórico em [CHANGELOG.md](CHANGELOG.md).
 - **2.2 (ui/dialogs/dialog_2_2_feicoes_internas.py):** rótulos por expressão em duas linhas com medidas (m²/ha e m/km) reaplicados após a criação das camadas.
 - **2.3 (ui/dialogs/dialog_2_3_desmembrar_gleba.py):** detecção dinâmica de camadas PERIMETRO_* e ordenação acima do mapa de fundo.
 - **2.5 (ui/dialogs/dialog_2_5_offset_faixa.py):** preenchimento de ordem sequencial, categoria V no renderizador categorizado e visibilidade recursiva na árvore de camadas.
+
+### Novidades — Versão v1.0.0
+Veja o histórico em [CHANGELOG.md](CHANGELOG.md).
+
